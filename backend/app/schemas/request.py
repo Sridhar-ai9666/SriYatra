@@ -321,6 +321,12 @@ class CoStayMatchRead(BaseModel):
     request_id: int
     hotel_city: str
     hotel_name: str | None = None
+    hotel_address: str | None = None
+    google_maps_url: str | None = None
+    hotel_notes: str | None = None
+    booking_reference: str | None = None
+    hotel_source: str | None = None
+    proposed_hotels: list[str] = Field(default_factory=list)
     same_hotel: bool = False
     check_in: date
     check_out: date | None = None
@@ -531,6 +537,7 @@ class BookingDetails(BaseModel):
     seat: str | None = Field(default=None, max_length=60)              # seat, coach / berth
     hotel_name: str | None = Field(default=None, max_length=160)
     hotel_address: str | None = Field(default=None, max_length=300)
+    google_maps_url: str | None = Field(default=None, max_length=500)
     notes: str | None = Field(default=None, max_length=300)            # check-in time, terminal, ...
 
     @model_validator(mode="after")
@@ -538,6 +545,8 @@ class BookingDetails(BaseModel):
         for name in ("carrier", "service_number", "seat", "hotel_name", "hotel_address", "notes"):
             value = getattr(self, name)
             setattr(self, name, " ".join(value.split()) or None if value else None)
+        if self.google_maps_url is not None:
+            self.google_maps_url = self.google_maps_url.strip() or None
         for name in ("depart_at", "arrive_at"):
             value = getattr(self, name)
             if value is not None and value.tzinfo is not None:

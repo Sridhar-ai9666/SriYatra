@@ -37,8 +37,8 @@ import {
   useReportFilters,
 } from '@/components/ReportFilters';
 import { TravelHistoryPanel } from '@/components/TravelHistoryPanel';
-import { Columns, HorizontalBars, StatTile, formatMoney } from '@/components/charts';
-import { Badge, Button, Card, CardHeader, PageHeader, Skeleton, ZEBRA_ROWS } from '@/components/ui';
+import { Columns, DonutBreakdown, HorizontalBars, StatTile, formatMoney } from '@/components/charts';
+import { Badge, Button, Card, CardHeader, PageHeader, Skeleton, ZEBRA_ROWS, tabButtonClass } from '@/components/ui';
 import {
   fetchExpenseClaims,
   fetchFilterOptions,
@@ -296,6 +296,57 @@ function AdminDashboard() {
         />
       </div>
 
+      {data?.operations && data?.expenses && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatTile
+            compact
+            label="Turnaround SLA"
+            value={
+              data.operations.avg_booking_hours != null
+                ? `${data.operations.avg_booking_hours}h`
+                : '—'
+            }
+            hint={
+              data.operations.avg_manager_hours != null
+                ? `Manager L1 avg ${data.operations.avg_manager_hours}h · Lead ${data.operations.avg_lead_days ?? '—'}d`
+                : data.operations.avg_lead_days != null
+                  ? `Booked ${data.operations.avg_lead_days} days ahead on avg`
+                  : 'Submitted to decided'
+            }
+            icon={<Clock size={14} />}
+          />
+          <StatTile
+            compact
+            label="Avg hotel nightly rate"
+            value={
+              Number(data.operations.avg_hotel_nightly_rate) > 0
+                ? formatMoney(data.operations.avg_hotel_nightly_rate)
+                : '—'
+            }
+            hint={`${data.operations.hotel_nights} booked hotel night${data.operations.hotel_nights === 1 ? '' : 's'}`}
+            icon={<BedDouble size={14} />}
+          />
+          <StatTile
+            compact
+            label="Verified cab distance"
+            value={`${data.operations.total_cab_km.toLocaleString('en-IN')} km`}
+            hint="Odometer-logged across trips"
+            icon={<Car size={14} />}
+          />
+          <StatTile
+            compact
+            label="Expense claims"
+            value={formatMoney(data.expenses.claimed_amount)}
+            hint={
+              data.expenses.total_claims > 0
+                ? `${data.expenses.total_claims} claims · ${formatMoney(data.expenses.settled_amount)} settled`
+                : 'No claims in this window'
+            }
+            icon={<Wallet size={14} />}
+          />
+        </div>
+      )}
+
       {k && k.uncosted > 0 && (
         <Link
           to={f.link('/analytics')}
@@ -318,10 +369,7 @@ function AdminDashboard() {
                     key={metric}
                     type="button"
                     onClick={() => setTrendMetric(metric)}
-                    className={cn(
-                      'rounded-md px-3 py-1.5 font-medium transition-colors',
-                      trendMetric === metric ? 'bg-surface text-text shadow-sm' : 'text-text-muted hover:text-text',
-                    )}
+                    className={tabButtonClass(trendMetric === metric)}
                   >
                     {metric === 'movements' ? 'Trips' : 'Spend'}
                   </button>
@@ -416,6 +464,20 @@ function AdminDashboard() {
                     detail: Number(row.spent) > 0 ? `${formatMoney(row.spent)} booked` : undefined,
                   }))}
                 />
+                {data.by_type.some((r) => Number(r.spent) > 0) && (
+                  <div className="border-t border-border pt-4">
+                    <p className="mb-3 text-xs font-semibold text-text-muted">Spend distribution</p>
+                    <DonutBreakdown
+                      segments={data.by_type.map((r) => ({
+                        label: REQUEST_TYPE_LABELS[r.request_type],
+                        value: Number(r.spent),
+                      }))}
+                      centerLabel="Total"
+                      centerValue={formatMoney(k?.spent ?? 0)}
+                      format={(v) => formatMoney(v)}
+                    />
+                  </div>
+                )}
                 {data.by_mode.length > 0 && (
                   <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                     {data.by_mode.map((row) => (
@@ -520,6 +582,25 @@ function AdminDashboard() {
           </div>
         </Card>
       </div>
+
+      {data?.by_vendor && data.by_vendor.length > 0 && (
+        <Card>
+          <CardHeader
+            title="Top vendors by booked spend"
+            description="Agency, cab operator, and hotel spend distribution across bookings."
+          />
+          <div className="px-4 py-5 sm:px-5">
+            <HorizontalBars
+              data={data.by_vendor.map((v) => ({
+                label: v.vendor_name,
+                value: Number(v.spent),
+                detail: `${v.trips} trip${v.trips === 1 ? '' : 's'} · ${v.travellers} traveller${v.travellers === 1 ? '' : 's'}`,
+              }))}
+              format={(v) => formatMoney(v)}
+            />
+          </div>
+        </Card>
+      )}
 
       <div className="flex flex-wrap gap-3 text-sm">
         <Link to="/approvals" className="inline-flex items-center gap-1.5 font-medium text-brand-strong hover:underline">

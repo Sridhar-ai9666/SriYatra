@@ -43,7 +43,7 @@ from app.schemas.user import (
     UserStatusChange,
     UserUpdate,
 )
-from app.services import accounts, audit, bulk_import, history, locations
+from app.services import accounts, audit, bulk_import, history, locations, storage
 from app.services import email as email_service
 
 logger = logging.getLogger(__name__)
@@ -85,6 +85,8 @@ def _to_read(user: User) -> UserRead:
         created_at=user.created_at,
         has_password=user.has_password,
         is_locked=bool(user.locked_until and user.locked_until > now),
+        has_avatar=user.has_avatar,
+        avatar_updated_at=user.avatar_updated_at,
     )
 
 
@@ -262,6 +264,7 @@ def invite_account(
     request: Request,
     *,
     before_commit: Callable[[User], None] | None = None,
+    cc_emails: list[str] | None = None,
 ) -> InviteLinkResponse:
     """Create the account and its one-time invite link, and commit.
 
@@ -344,7 +347,12 @@ def invite_account(
             purpose=str(TokenPurpose.INVITE),
         )
     sent = email_service.send_account_link(
-        user.email, user.full_name, invite_url, purpose="invite", valid_hours=INVITE_VALID_HOURS
+        user.email,
+        user.full_name,
+        invite_url,
+        purpose="invite",
+        valid_hours=INVITE_VALID_HOURS,
+        cc=cc_emails,
     )
     return InviteLinkResponse(
         detail=(
@@ -833,3 +841,17 @@ def self_check(user_id: int, actor: CurrentUser, db: DbSession) -> UserRead:
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
     return _to_read(user)
+
+
+@router.get("/{user_id}/avatar")
+def get_user_avatar(user_id: int, actor: CurrentUser, db: DbSession) -> Response:
+    """Serve any tenant user's profile picture securely via authenticated endpoint."""
+    user = db.get(User, user_id)
+    if user is None or user.tenant_id != actor.tenant_id or not user.avatar_path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile photo not found.")
+    data = storage.read(user.avatar_path)
+    return Response(
+        content=data,
+        media_type=storage.image_media_type(user.avatar_path),
+        headers={"Cache-Control": "private, max-age=3600"},
+    )

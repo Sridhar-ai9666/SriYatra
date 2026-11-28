@@ -163,7 +163,7 @@
 
 <div class="highlight-box">
   <b>Platform Architecture Overview:</b>
-  (1) Six discrete role portals, (2) Universal mandatory two-tier approval (Manager &rarr; Admin &rarr; Vendor), (3) Full Campaign and Team management by Managers, (4) Hotel occupancy evaluation (Single vs. Double default and user profile entitlement), (5) Saved Hotels Directory with auto-save &amp; vendor proposals, (6) Exact same-gender co-stay matching, (7) Manual hotel check-in/out verification, (8) Daily cab hire telemetry with start/end meter photos, auto-timestamps, and reverse geocoding, (9) Telemetry policy governance with missed-photo regularization and booking locks, (10) Comprehensive expense reimbursements with food flat ₹400/day across all cities, manager endorsement, and finance settlement, (11) Vendor portal invoicing with Finance pre-verification and Super Admin approval, (12) In-app contextual bug reporting system, (13) Tamper-evident cryptographic audit logging.
+  (1) Six discrete role portals with user profile avatars, (2) Universal mandatory two-tier approval (Manager &rarr; Admin &rarr; Vendor), (3) Full Campaign and Team management by Managers, (4) Hotel occupancy evaluation (Single vs. Double default and user profile entitlement), (5) Saved Hotels Directory with auto-save &amp; vendor proposals, (6) Exact same-gender co-stay matching with vendor room allotment authority, (7) Manual hotel check-in/out verification with high-accuracy GPS fallback, (8) Daily cab hire telemetry with start/end meter photos, auto-timestamps, and reverse geocoding, (9) Telemetry policy governance with missed-photo regularization and booking locks, (10) Comprehensive expense reimbursements with food flat ₹400/day across all cities, manager endorsement, and finance settlement, (11) Unified multi-source Booking Modal, (12) Vendor portal invoicing with Finance pre-verification and Super Admin approval, (13) In-app contextual bug reporting system, (14) Operational turnaround metrics, vendor spend, and deduction savings analytics, (15) Tamper-evident cryptographic audit logging.
 </div>
 
 <h2>1. User Hierarchy &amp; Role-Based Access Control (RBAC)</h2>
@@ -183,7 +183,7 @@
     <tr>
       <td><b>1. Users (Ground Staff)</b></td>
       <td>Field personnel &amp; team members (~100 staff)</td>
-      <td>Raise requests for Flights, Trains, Buses, Cabs, and Hotels; choose hotel from vendor proposals; select room-sharing with same-gender colleagues; perform manual hotel check-in/out; upload cab start/end odometer photos; submit reimbursement claims with bills (Food flat ₹400/day, transit/auto, tolls/parking); submit in-app bug reports with screen context.</td>
+      <td>Raise requests for Flights, Trains, Buses, Cabs, and Hotels; choose hotel from vendor proposals; select room-sharing with same-gender colleagues; perform manual hotel check-in/out; upload cab start/end odometer photos; submit reimbursement claims with bills (Food flat ₹400/day, transit/auto, tolls/parking) and payout bank/UPI details; upload and manage profile avatar; submit in-app bug reports with screen context.</td>
     </tr>
     <tr>
       <td><b>2. Managers</b></td>
@@ -193,7 +193,7 @@
     <tr>
       <td><b>3. Vendors</b></td>
       <td>Contracted travel agents, hotel partners, cab fleets</td>
-      <td>Dedicated portal; receives approved bookings; proposes 2&ndash;5 hotel options with addresses/amenities (or quick-select from Saved Hotels Directory); assigns vehicle/driver for cabs; uploads booking vouchers and e-tickets; queries eligible un-invoiced trips and submits vendor invoices.</td>
+      <td>Dedicated portal; receives approved bookings; proposes 2&ndash;5 hotel options with addresses/amenities (or quick-select from Saved Hotels Directory); authorized to allot hotel rooms and pair roommates; assigns vehicle/driver for cabs; uploads booking vouchers and e-tickets; queries eligible un-invoiced trips and submits vendor invoices.</td>
     </tr>
     <tr>
       <td><b>4. Finance Team</b></td>
@@ -203,7 +203,7 @@
     <tr>
       <td><b>5. Admin</b></td>
       <td>Operations &amp; Travel Desk (~10 staff)</td>
-      <td><b>Mandatory Level-2 Approver</b>; confirms occupancy decisions; dispatches approved requests to vendors; manages Saved Hotels Directory, Tenant Settings, departments, and city tier policies; manages bug reports; direct booking fallback via Gemini AI.</td>
+      <td><b>Mandatory Level-2 Approver</b>; confirms occupancy decisions and allots rooms; dispatches approved requests to vendors; manages Saved Hotels Directory, Tenant Settings, departments, and city tier policies; operates unified multi-source booking modal; manages bug reports; direct booking fallback via Gemini AI.</td>
     </tr>
     <tr>
       <td><b>6. Super Admin</b></td>
@@ -213,8 +213,9 @@
   </tbody>
 </table>
 
-<h3>1.1 Sign-In, Accounts &amp; Security</h3>
+<h3>1.1 Sign-In, Accounts, Avatars &amp; Security</h3>
 <ul>
+  <li><b>Profile Photo / Avatar System:</b> Users across all roles can upload, update, or remove profile photos (<code>POST /auth/me/avatar</code>, <code>DELETE /auth/me/avatar</code>). Files are validated (JPEG/PNG/WebP), stored securely under <code>avatars/{user_id}/</code> outside the web root, and served via authenticated endpoint (<code>GET /users/{id}/avatar</code>) with fallback to initials.</li>
   <li><b>No Self-Registration:</b> All user accounts are provisioned by an administrator. Single-use invitation link (valid 72 hours) dispatched via email or shared over WhatsApp/SMS.</li>
   <li><b>Password Policy:</b> Minimum 10 characters. Self-service reset link valid for 2 hours. 5 consecutive incorrect attempts lock the account for 15 minutes. Sessions last 8 hours.</li>
   <li><b>Tab Isolation:</b> Browser tabs maintain independent sessions, allowing administrators to test employee-facing workflows concurrently.</li>
@@ -348,12 +349,12 @@
   <li><b>Occupancy Decision:</b> Defaults to <b>Single Occupancy</b> (or user profile entitlement). Evaluated by Manager or Admin based on seniority, campaign budget, or paired travel. Enforces city rate caps.</li>
   <li><b>Saved Hotels Directory:</b> Central directory of pre-contracted hotels with verified amenities, standard room rates, address, and landmark. Vendors or admins can auto-fill options with one click.</li>
   <li><b>Vendor Hotel Proposals &amp; Auto-Save:</b> Vendor submits <b>2 to 5 available hotel options</b> in the destination city. Any newly proposed hotel is automatically saved to the master directory.</li>
-  <li><b>Employee Selection:</b> The employee receives a notification and selects their preferred hotel from the vendor's proposals.</li>
-  <li><b>Same-Gender Room Sharing Engine:</b>
+  <li><b>Employee Selection:</b> The employee receives a notification and selects their preferred hotel from the vendor's proposals. Room sharing can be set during <code>PENDING</code> or <code>APPROVED</code> stage.</li>
+  <li><b>Same-Gender Room Sharing Engine &amp; Vendor Allotment:</b>
     If Double Occupancy is active, the system queries colleagues staying at that <b>exact hotel</b> during <b>overlapping dates</b>.
     <ul>
       <li><b>Strict Safety Filter:</b> Only colleagues of the <b>identical gender</b> (Male with Male, Female with Female) are displayed. Cross-gender pairing is strictly prohibited.</li>
-      <li>Employee selects roommate, opts for an individual room (if eligible), or requests Admin allotment.</li>
+      <li><b>Allotment Permission:</b> Both Operations Admins and the <b>Assigned Vendor</b> possess authority to allot rooms and pair roommates.</li>
     </ul>
   </li>
 </ul>
@@ -368,7 +369,7 @@
     <div class="step-num">A</div>
     <div class="step-content">
       <div class="step-title">Morning Start of Day: Meter Photo &amp; Timestamp</div>
-      <div class="step-desc">When meeting the cab at the hotel, the employee clicks <b>Start Trip</b>, captures an odometer photo (live camera or upload), and enters starting KM. The system auto-captures non-editable IST timestamp, GPS, and reverse-geocoded location name.</div>
+      <div class="step-desc">When meeting the cab at the hotel, the employee clicks <b>Start Trip</b>, captures an odometer photo (live camera or upload), and enters starting KM. The system auto-captures non-editable IST timestamp, high-accuracy GPS, and reverse-geocoded location name.</div>
     </div>
   </div>
   <div class="flow-step">
@@ -389,9 +390,10 @@
 
 <h3>8.2 Manual Hotel Check-In / Check-Out Verification</h3>
 <ul>
-  <li><b>Manual Check-In:</b> Upon arrival at the hotel, the employee clicks <b>Check-In</b>. The system records arrival timestamp (IST), GPS coordinates, and location name. The employee enters their assigned room number.</li>
+  <li><b>Manual Check-In:</b> Upon arrival at the hotel, the employee clicks <b>Check-In</b>. The system records arrival timestamp (IST), GPS coordinates, and reverse-geocoded location. The employee enters their assigned room number.</li>
   <li><b>Manual Check-Out:</b> On departure, the employee clicks <b>Check-Out</b>, auto-capturing departure time and GPS. The employee uploads a photo of the <b>Final Hotel Folio / Bill</b> (confirming company entity name and employee name).</li>
   <li><b>Reimbursement Prompt:</b> Submitting check-out prompts the employee to raise food or local conveyance reimbursement for the completed stay.</li>
+  <li><b>GPS Reliability:</b> Employs multi-stage high-accuracy satellite GPS fix with automatic network fallback, plus safe external map link resolution.</li>
 </ul>
 
 <h3>8.3 Telemetry Policy Governance &amp; Booking Locks</h3>
@@ -422,17 +424,26 @@
       <li><b>Payout Bank / UPI Details:</b> UPI ID, Bank Name, Account Number, Account Holder Name, IFSC Code, and consolidated bill upload.</li>
       <li><b>Itemized Lines:</b> Date, category, vendor name, bill number, claimed amount, receipt upload.</li>
       <li><b>Manager Endorsement:</b> Manager records review notes, timestamp, and sets <code>manager_endorsed = True</code>.</li>
-      <li><b>Finance Audit &amp; Settlement:</b> Finance team verifies receipts against policy limits, enters deduction notes, records payment date, mode (NEFT/RTGS/UPI), and <b>Bank Transaction UTR Number</b>, marking the claim <code>SETTLED</code>.</li>
+      <li><b>Finance Audit &amp; Savings Tracking:</b> Finance team verifies receipts against policy limits, enters deduction notes, calculates cumulative savings achieved through policy enforcement (<code>deducted_savings</code>), records payment date, mode (NEFT/RTGS/UPI), and <b>Bank Transaction UTR Number</b>, marking the claim <code>SETTLED</code>.</li>
       <li><b>CSV Import/Export:</b> Full spreadsheet export and bulk import support.</li>
     </ul>
   </li>
 </ul>
 
-<h2>10. Fulfillment, Ticketing &amp; AI Extraction</h2>
+<h2>10. Fulfillment, Unified Booking Modal &amp; Ticketing</h2>
 <ul>
   <li><b>Action Queue:</b> Segmented tabs for Awaiting, Partially Approved, Approved, Ready for Vendor, Booked, Rejected, and Cancelled. Sorted strictly newest first.</li>
-  <li><b>Vendor Portal Fulfillment:</b> Hotel vendors submit room options (with Saved Hotel selection) and final vouchers; Cab vendors record car and driver details; Ticketing partners upload confirmed e-tickets.</li>
-  <li><b>Direct Admin Booking &amp; Gemini AI Extraction:</b> For direct desk bookings, admins upload raw tickets/vouchers. Google Gemini AI parses PNR, carrier, flight/train numbers, dates, times, and hotel names. Configurable via Tenant Settings (<code>ai_ticket_autofill_enabled</code>). Details are pre-filled for administrative check; the model never auto-books on its own.</li>
+  <li><b>Unified Multi-Source Booking Modal:</b> Enables one-click auto-filling from:
+    <ul>
+      <li>Vendor Hotel Proposals (proposals with negotiated rates &amp; amenities)</li>
+      <li>Saved Partner Hotels Directory (pre-contracted directory hotels)</li>
+      <li>Google Gemini AI Ticket Extraction (uploaded ticket PDF/voucher)</li>
+      <li>Manual Custom Entry</li>
+    </ul>
+    Shows interactive co-stay pairing directly in-modal with automatic cost calculation ($nightly\_rate \times nights$).
+  </li>
+  <li><b>Vendor Portal Fulfillment:</b> Hotel vendors submit room options and final vouchers; Cab vendors record car and driver details; Ticketing partners upload confirmed e-tickets.</li>
+  <li><b>Direct Admin Booking &amp; Gemini AI Extraction:</b> For direct desk bookings, admins upload raw tickets/vouchers. Configurable via Tenant Settings (<code>ai_ticket_autofill_enabled</code>). Details are pre-filled for administrative check; the model never auto-books on its own.</li>
   <li><b>Ticket Delivery:</b> Booking emails carry the confirmed ticket as an attachment (manager in CC). Employees can download their tickets from My Requests at any time.</li>
 </ul>
 
@@ -446,6 +457,7 @@
 <h2>12. Employee Management &amp; Profiles</h2>
 <ul>
   <li><b>Team Directory:</b> Comprehensive employee roster with CSV bulk import and preview. Fields: Name, Email, Mobile (unique 10-digit), Role, Designation, Department, Reports-To Manager, Base Location, Gender, Hotel Occupancy Entitlement (<code>SINGLE</code> / <code>DOUBLE</code>), Employee Code, and Status.</li>
+  <li><b>Profile Photo / Avatar Management:</b> User photograph displayed on team rosters, profile, and navigation with initials fallback.</li>
   <li><b>Identity Documents &amp; Encryption:</b> Aadhaar, PAN, Passport numbers stored with Fernet AES-256 encryption. Scans stored outside the web root. Viewing sensitive data writes an audited <code>VIEW_SENSITIVE</code> row. Automatic 90-day post-exit purge.</li>
   <li><b>Travel History:</b> Timeline view per employee showing all historical journeys, hotel stays, and cab companions.</li>
 </ul>
@@ -458,11 +470,21 @@
   <li><b>Administrative Bug Dashboard:</b> Dedicated screen for Admins and Super Admins (<code>/bug-reports</code>) with status tracking (<code>OPEN</code>, <code>RESOLVED</code>), resolution notes, resolving admin, and timestamps.</li>
 </ul>
 
-<h2>14. Dashboard, Analytics &amp; Reporting</h2>
+<h2>14. Dashboard, Operational Analytics &amp; Velocity Metrics</h2>
 <ul>
   <li><b>Live Operations Dashboard:</b> Visual breakdown of deployed staff by state and campaign, pending queues, and system alerts.</li>
   <li><b>Departmental Analytics:</b> Trips, headcount, hotel nights, and booked expenditures by department.</li>
-  <li><b>Cost Analytics:</b> Expenditures filterable by campaign, location, and date range across Travel, Cabs, Hotels, and Reimbursements.</li>
+  <li><b>Vendor Spend Analytics (<code>by_vendor</code>):</b> Comprehensive breakdown of financial expenditures, total trips, and traveler headcounts per vendor.</li>
+  <li><b>Reimbursement Financial Summary (<code>ExpenseSummary</code>):</b> Total claims filed, pending queue, settled count, claimed amount, approved amount, settled payout, and <b>deducted savings</b> achieved through policy limit enforcement.</li>
+  <li><b>Operational Velocity Metrics (<code>OperationalMetrics</code>):</b>
+    <ul>
+      <li>Average manager approval turnaround time (<code>avg_manager_hours</code>)</li>
+      <li>Average travel desk booking turnaround time (<code>avg_booking_hours</code>)</li>
+      <li>Average booking lead time prior to departure (<code>avg_lead_days</code>)</li>
+      <li>Total hotel nights utilized and average nightly rate (<code>avg_hotel_nightly_rate</code>)</li>
+      <li>Cumulative cab distance logged via verified telemetry (<code>total_cab_km</code>)</li>
+    </ul>
+  </li>
   <li><b>Telemetry Audit Reports:</b> Cross-references cab meter actual KM against vendor billed KM to detect overbilling.</li>
   <li><b>Travel Logs:</b> Complete historical log of all movements, filterable and exportable to CSV.</li>
 </ul>
@@ -476,7 +498,7 @@
 
 <h2>16. Security &amp; Cryptographic Audit Logging</h2>
 <ul>
-  <li><b>Cryptographic Append-Only Activity Log:</b> Every event (creation, edits, manager L1 approvals, admin L2 approvals, vendor hotel submissions, employee hotel picks, manual check-in/outs, cab odometer captures, finance reimbursement audits, disbursements, bug reports) is recorded in an immutable ledger.</li>
+  <li><b>Cryptographic Append-Only Activity Log:</b> Every operational event — request creation, edits, manager L1 approvals, admin L2 approvals, vendor hotel submissions, employee hotel picks, manual check-in/outs, cab odometer captures, finance reimbursement audits, disbursements, bug reports — is recorded in an immutable ledger.</li>
   <li><b>Tamper-Evident Hash Chaining:</b> Each row contains the SHA-256 hash of the previous row, verified via the admin console. Append-only database user grants in production (`INSERT` and `SELECT` only).</li>
   <li><b>Rate Limiting &amp; Hardening:</b> Per-IP rate limiting on authentication endpoints, secure HTTP headers, and environment-based credential management.</li>
 </ul>

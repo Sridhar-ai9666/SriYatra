@@ -1891,6 +1891,8 @@ export default function ApprovalsPage() {
                         requestId={request.id}
                         requestStatus={request.status}
                         requesterId={request.requester_id}
+                        costayMatches={request.travellers[0]?.room_matches}
+                        hotelCity={request.hotel_city}
                         onUpdated={refresh}
                       />
                       <HotelStayVerificationCard

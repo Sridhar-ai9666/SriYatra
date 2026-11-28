@@ -487,16 +487,14 @@ def check_costay(
         check_out=request.check_out,
         exclude_request_id=request.id,
         hotel_name=hotel_name,
+        include_booking_ref=False,
     )
     return [CoStayMatchRead(**vars(m)) for m in matches]
 
 
 def room_matches_for(db: Session, *, tenant_id: str, request: TravelRequest) -> dict[int, list[CoStayMatchRead]]:
-    """For an admin, per traveller on a live hotel stay: the same-gender
-    colleagues in that city on overlapping nights they could share a room with.
-
-    Travellers already in a confirmed shared room, or decided out of the trip,
-    are left out - there is nothing to allot for them.
+    """For an admin or assigned vendor, per traveller on a live hotel stay: all
+    same-gender colleagues in that city on overlapping nights, with hotel details.
     """
     if (
         request.request_type is not RequestType.HOTEL
@@ -512,8 +510,11 @@ def room_matches_for(db: Session, *, tenant_id: str, request: TravelRequest) -> 
     for traveller in request.travellers:
         if traveller.user is None or traveller.status not in ACTIVE_TRAVELLER_STATUSES:
             continue
-        if traveller.room_sharing is RoomSharingChoice.SHARE_EXISTING and traveller.share_confirmed_at:
-            continue
+        t_hotel = hotel_name or (
+            (traveller.booking_details or {}).get("hotel_name")
+            if isinstance(traveller.booking_details, dict)
+            else None
+        )
         matches = costay.find_matches(
             db,
             tenant_id=tenant_id,
@@ -522,7 +523,8 @@ def room_matches_for(db: Session, *, tenant_id: str, request: TravelRequest) -> 
             check_in=request.check_in,
             check_out=request.check_out,
             exclude_request_id=request.id,
-            hotel_name=hotel_name,
+            hotel_name=t_hotel,
+            include_booking_ref=True,
         )
         if matches:
             out[traveller.id] = [CoStayMatchRead(**vars(m)) for m in matches]
@@ -746,10 +748,18 @@ def to_read(
         if any(t.status is TravellerStatus.BOOKED for t in request.travellers)
         else set()
     )
-    # Who each hotel traveller could share a room with - the admin allots it.
+    # Who each hotel traveller could share a room with - admin or assigned vendor allots it.
+    can_see_rooms = reader is not None and (
+        reader.is_admin
+        or (
+            reader.is_vendor
+            and reader.vendor_id is not None
+            and getattr(request, "assigned_vendor_id", None) == reader.vendor_id
+        )
+    )
     rooms = (
         room_matches_for(db, tenant_id=tenant_id, request=request)
-        if reader is not None and reader.is_admin
+        if can_see_rooms
         else {}
     )
     files = ticket_files(db, request, reader)

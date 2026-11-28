@@ -3,18 +3,22 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
+  BedDouble,
   CalendarRange,
+  Car,
+  Clock,
   IndianRupee,
   MapPin,
   Plane,
   Users,
+  Wallet,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { DEFAULT_PRESETS } from '@/components/DateRangePicker';
 import { ReportFilterBar, stateChange, useReportFilters } from '@/components/ReportFilters';
-import { Columns, HorizontalBars, StatTile, formatMoney } from '@/components/charts';
+import { Columns, DonutBreakdown, HorizontalBars, StatTile, formatMoney } from '@/components/charts';
 import { Badge, Card, CardHeader, EmptyState, Skeleton } from '@/components/ui';
 import { errorMessage, fetchAnalytics, fetchFilterOptions } from '@/lib/api';
 import { periodLabel } from '@/lib/time';
@@ -160,6 +164,55 @@ export default function AnalyticsPage() {
             />
           </div>
 
+          {data?.operations && data?.expenses && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <StatTile
+                compact
+                label="Reimbursements claimed"
+                value={formatMoney(data.expenses.claimed_amount)}
+                hint={
+                  Number(data.expenses.deducted_savings) > 0
+                    ? `${formatMoney(data.expenses.deducted_savings)} saved via audit deductions`
+                    : `${data.expenses.settled_count}/${data.expenses.total_claims} claims settled`
+                }
+                icon={<Wallet size={14} />}
+              />
+              <StatTile
+                compact
+                label="Avg nightly hotel cost"
+                value={
+                  Number(data.operations.avg_hotel_nightly_rate) > 0
+                    ? formatMoney(data.operations.avg_hotel_nightly_rate)
+                    : '—'
+                }
+                hint={`${data.operations.hotel_nights} booked room-night${data.operations.hotel_nights === 1 ? '' : 's'}`}
+                icon={<BedDouble size={14} />}
+              />
+              <StatTile
+                compact
+                label="Verified cab odometer"
+                value={`${data.operations.total_cab_km.toLocaleString('en-IN')} km`}
+                hint="GPS & photo logged mileage"
+                icon={<Car size={14} />}
+              />
+              <StatTile
+                compact
+                label="Booking SLA & lead time"
+                value={
+                  data.operations.avg_booking_hours != null
+                    ? `${data.operations.avg_booking_hours}h SLA`
+                    : '—'
+                }
+                hint={
+                  data.operations.avg_lead_days != null
+                    ? `Mgr L1 ${data.operations.avg_manager_hours ?? '—'}h · Booked ${data.operations.avg_lead_days}d ahead`
+                    : 'Request raised to final booking'
+                }
+                icon={<Clock size={14} />}
+              />
+            </div>
+          )}
+
           {data && data.overview.uncosted > 0 && (
             <Card className="border-warning/40 bg-warning-soft">
               <div className="flex items-start gap-2.5 px-5 py-3.5">
@@ -300,56 +353,91 @@ export default function AnalyticsPage() {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Section title="Where the money goes" description="By request type. Click one to filter." loading={loading}>
+            <Section title="Where the money goes" description="By request type. Click a slice or bar to filter." loading={loading}>
               {data && (
-                <HorizontalBars
-                  data={data.by_type.map((row) => ({
-                    label: REQUEST_TYPE_LABELS[row.request_type as RequestType] ?? row.request_type,
-                    value: Number(row.spent),
-                    detail: plural(row.travellers, 'traveller'),
-                    id: row.request_type,
-                  }))}
-                  onSelect={(row) => f.update({ type: f.requestType === row.id ? undefined : row.id })}
-                  selected={f.requestType}
-                  format={(v) => formatMoney(v)}
-                />
+                <div className="space-y-5">
+                  <DonutBreakdown
+                    segments={data.by_type.map((row) => ({
+                      label: REQUEST_TYPE_LABELS[row.request_type as RequestType] ?? row.request_type,
+                      value: Number(row.spent),
+                      detail: plural(row.travellers, 'traveller'),
+                      id: row.request_type,
+                    }))}
+                    centerLabel="Booked Spend"
+                    centerValue={formatMoney(overview?.spent ?? 0)}
+                    onSelect={(seg) => f.update({ type: f.requestType === seg.id ? undefined : seg.id })}
+                    selected={f.requestType}
+                    format={(v) => formatMoney(v)}
+                  />
+                  <div className="border-t border-border pt-3">
+                    <HorizontalBars
+                      data={data.by_type.map((row) => ({
+                        label: REQUEST_TYPE_LABELS[row.request_type as RequestType] ?? row.request_type,
+                        value: Number(row.spent),
+                        detail: plural(row.travellers, 'traveller'),
+                        id: row.request_type,
+                      }))}
+                      onSelect={(row) => f.update({ type: f.requestType === row.id ? undefined : row.id })}
+                      selected={f.requestType}
+                      format={(v) => formatMoney(v)}
+                    />
+                  </div>
+                </div>
               )}
             </Section>
 
             <Section
-              title="Deployed staff by location"
-              description="Upcoming trips (from today) within these filters, by the state they are headed to."
+              title="Top vendors by spend"
+              description="Travel agencies, cab operators, and hotels paid across bookings."
               loading={loading}
-              action={
-                data && (
-                  <Badge tone="neutral">
-                    <Users size={11} />
-                    {deployed} {deployed === 1 ? 'person' : 'people'}
-                  </Badge>
-                )
-              }
             >
               {data && (
-                <>
-                  <HorizontalBars
-                    data={data.deployment.map((row) => ({
-                      label: row.location,
-                      value: row.people,
-                      detail: plural(row.trips, 'upcoming trip'),
-                    }))}
-                    format={(v) => `${v}`}
-                    empty="No upcoming travel in this range. Try Next 30 days or This year."
-                  />
-                  {data.deployment.length > 0 && (
-                    <p className="mt-3 flex items-center gap-1.5 text-2xs text-text-subtle">
-                      <MapPin size={11} />
-                      Upcoming trips only. Past travel is in the chart above.
-                    </p>
-                  )}
-                </>
+                <HorizontalBars
+                  data={(data.by_vendor ?? []).map((v) => ({
+                    label: v.vendor_name,
+                    value: Number(v.spent),
+                    detail: `${plural(v.travellers, 'traveller')}, ${plural(v.trips, 'trip')}`,
+                  }))}
+                  format={(v) => formatMoney(v)}
+                  empty="No vendor-attributed spend for these filters."
+                />
               )}
             </Section>
           </div>
+
+          <Section
+            title="Deployed staff by location"
+            description="Upcoming trips (from today) within these filters, by the state they are headed to."
+            loading={loading}
+            action={
+              data && (
+                <Badge tone="neutral">
+                  <Users size={11} />
+                  {deployed} {deployed === 1 ? 'person' : 'people'}
+                </Badge>
+              )
+            }
+          >
+            {data && (
+              <>
+                <HorizontalBars
+                  data={data.deployment.map((row) => ({
+                    label: row.location,
+                    value: row.people,
+                    detail: plural(row.trips, 'upcoming trip'),
+                  }))}
+                  format={(v) => `${v}`}
+                  empty="No upcoming travel in this range. Try Next 30 days or This year."
+                />
+                {data.deployment.length > 0 && (
+                  <p className="mt-3 flex items-center gap-1.5 text-2xs text-text-subtle">
+                    <MapPin size={11} />
+                    Upcoming trips only. Past travel is in the chart above.
+                  </p>
+                )}
+              </>
+            )}
+          </Section>
         </div>
       )}
     </div>

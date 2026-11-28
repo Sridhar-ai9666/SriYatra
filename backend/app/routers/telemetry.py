@@ -62,7 +62,7 @@ def _ensure_access(request: TravelRequest, user: User) -> None:
     if request.assigned_vendor_id and user.vendor_id == request.assigned_vendor_id:
         return
     if user.role == Role.MANAGER and any(
-        t.manager_id == user.id or (t.user and t.user.manager_id == user.id)
+        getattr(t, "manager_id", None) == user.id or (t.user and t.user.manager_id == user.id)
         for t in request.travellers
     ):
         return

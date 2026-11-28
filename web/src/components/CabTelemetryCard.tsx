@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Camera,
@@ -24,20 +24,10 @@ import {
   uploadTelemetryFile,
   verifyCabTelemetry,
 } from '@/lib/api';
+import { getCurrentGps } from '@/lib/geo';
 import { formatInstant } from '@/lib/time';
 import { useAuth } from '@/store/auth';
 import type { CabTelemetry, RequestStatus } from '@/types';
-
-function getCurrentGps(): Promise<{ lat: number; lng: number } | null> {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => resolve(null),
-      { timeout: 5000 }
-    );
-  });
-}
 
 interface CabTelemetryCardProps {
   requestId: number;
@@ -72,7 +62,9 @@ export function CabTelemetryCard({
   const { data: telemetries = [], isLoading } = useQuery<CabTelemetry[]>({
     queryKey: ['cab-telemetry', requestId],
     queryFn: () => fetchCabTelemetries(requestId),
-    refetchInterval: 8000,
+    placeholderData: keepPreviousData,
+    retry: false,
+    refetchInterval: 20000,
     refetchOnWindowFocus: true,
   });
 

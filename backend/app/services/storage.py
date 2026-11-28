@@ -117,6 +117,48 @@ def _remove(relative_path: str) -> bool:
     return True
 
 
+ALLOWED_IMAGE_TYPES: dict[str, str] = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+
+_EXT_TO_MIME: dict[str, str] = {ext: mime for mime, ext in ALLOWED_IMAGE_TYPES.items()}
+
+
+def image_media_type(relative_path: str) -> str:
+    ext = Path(relative_path).suffix.lower()
+    return _EXT_TO_MIME.get(ext, "image/jpeg")
+
+
+def validate_image(upload: UploadFile, data: bytes, *, max_mb: int = 5) -> str:
+    """Validate an uploaded profile image (JPEG, PNG, or WebP) and return its extension."""
+    limit = max_mb * 1024 * 1024
+    if len(data) > limit:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Image is larger than the {max_mb} MB limit.",
+        )
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="That file is empty."
+        )
+    content_type = (upload.content_type or "").split(";")[0].strip().lower()
+    extension = ALLOWED_IMAGE_TYPES.get(content_type)
+    if extension is None:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Upload a JPEG, PNG, or WebP image.",
+        )
+    signatures = _MAGIC.get(content_type)
+    if signatures and not any(data.startswith(sig) for sig in signatures):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That image's contents do not match its type.",
+        )
+    return extension
+
+
 def validate(upload: UploadFile, data: bytes) -> str:
     """Check size, declared type and leading bytes. Returns the extension."""
     limit = settings.max_upload_mb * 1024 * 1024
@@ -160,7 +202,9 @@ def save(user_id: int, upload: UploadFile, data: bytes, extension: str) -> str:
     return relative
 
 
-def save_in(category: str, key: int, data: bytes, extension: str) -> str:
+def save_in(
+    category: str, key: int, data: bytes, extension: str, *, content_type: str | None = None
+) -> str:
     """Write a file under `<category>/<key>/` and return its relative path.
 
     The category is caller-supplied and never user-supplied - a request id or a
@@ -169,7 +213,7 @@ def save_in(category: str, key: int, data: bytes, extension: str) -> str:
     """
     name = f"{uuid.uuid4().hex}{extension}"
     relative = str(Path(category) / str(key) / name).replace("\\", "/")
-    _write(relative, data)
+    _write(relative, data, content_type)
     return relative
 
 

@@ -396,7 +396,13 @@ def log_configuration() -> None:
 
 
 def send_account_link(
-    to_address: str, full_name: str, url: str, *, purpose: str, valid_hours: int
+    to_address: str,
+    full_name: str,
+    url: str,
+    *,
+    purpose: str,
+    valid_hours: int,
+    cc: list[str] | None = None,
 ) -> Sent:
     """Email an invite or password-reset link to the person it is for."""
     settings = get_settings()
@@ -418,7 +424,7 @@ def send_account_link(
         "If you were not expecting this, you can ignore it.\n\n"
         f"- {settings.email_from_name}"
     )
-    return send(to_address, subject, body)
+    return send(to_address, subject, body, cc=cc)
 
 
 def send_email_changed_notice(

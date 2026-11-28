@@ -159,6 +159,33 @@ class UncostedRow(BaseModel):
     trip_date: str | None = None
 
 
+class VendorSpend(BaseModel):
+    vendor_id: int
+    vendor_name: str
+    spent: Decimal
+    trips: int
+    travellers: int
+
+
+class ExpenseSummary(BaseModel):
+    total_claims: int = 0
+    pending_count: int = 0
+    settled_count: int = 0
+    claimed_amount: Decimal = Decimal("0.00")
+    approved_amount: Decimal = Decimal("0.00")
+    deducted_savings: Decimal = Decimal("0.00")
+    settled_amount: Decimal = Decimal("0.00")
+
+
+class OperationalMetrics(BaseModel):
+    avg_manager_hours: float | None = None
+    avg_booking_hours: float | None = None
+    avg_lead_days: float | None = None
+    hotel_nights: int = 0
+    avg_hotel_nightly_rate: Decimal = Decimal("0.00")
+    total_cab_km: float = 0.0
+
+
 class AnalyticsBundle(BaseModel):
     """Everything the dashboard needs, in one round trip.
 
@@ -184,3 +211,6 @@ class AnalyticsBundle(BaseModel):
     #: heading to more than one place.
     deployed_people: int
     uncosted: list[UncostedRow]
+    by_vendor: list[VendorSpend] = []
+    expenses: ExpenseSummary = ExpenseSummary()
+    operations: OperationalMetrics = OperationalMetrics()

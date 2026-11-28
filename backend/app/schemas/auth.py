@@ -48,6 +48,8 @@ class UserProfile(BaseModel):
     #: When they last changed or reset their password, for "last changed" on
     #: the profile page.
     password_changed_at: UTCInstant | None = None
+    has_avatar: bool = False
+    avatar_updated_at: UTCInstant | None = None
 
 
 class LoginResponse(BaseModel):

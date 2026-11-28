@@ -52,9 +52,9 @@ function Warnings({ settings, problem }: { settings: EmailSettings; problem: str
   const typos = Object.entries(env.unknown_keys).filter(([, guess]) => guess);
   return (
     <>
-      {problem && (
+      {problem && settings.enabled && (
         <Notice tone="danger">
-          <p className="font-semibold">Email is not going out.</p>
+          <p className="font-semibold">Email delivery needs attention.</p>
           <p>{problem}.</p>
         </Notice>
       )}
@@ -112,7 +112,7 @@ function Warnings({ settings, problem }: { settings: EmailSettings; problem: str
 function SettingsList({ settings }: { settings: EmailSettings }) {
   const env = settings.env_file;
   const rows: [string, ReactNode][] = [
-    ['Sending', settings.enabled ? 'On' : 'Off (EMAIL_ENABLED)'],
+    ['Sending', settings.enabled ? 'On' : 'Off'],
     ['Mail server', `${settings.host}:${settings.port} (${settings.security === 'SSL' ? 'SSL' : 'STARTTLS'})`],
     ['Signs in as', settings.username ?? 'not set'],
     ['App password', settings.password],
@@ -251,8 +251,8 @@ export default function EmailDeliveryCard() {
                 <Power size={13} />
                 {data.settings.enabled ? 'Turn off email service' : 'Turn on email service'}
               </Button>
-              <Badge tone={ready ? (data.settings.restart_needed ? 'warning' : 'success') : 'danger'}>
-                {ready ? (data.settings.restart_needed ? 'Restart needed' : 'Set up') : 'Not sending'}
+              <Badge tone={!data.settings.enabled ? 'neutral' : ready ? (data.settings.restart_needed ? 'warning' : 'success') : 'danger'}>
+                {!data.settings.enabled ? 'Off' : ready ? (data.settings.restart_needed ? 'Restart needed' : 'Set up') : 'Not sending'}
               </Badge>
             </div>
           ) : undefined
@@ -351,8 +351,9 @@ export function EmailProblemBanner() {
   if (!data) return null;
 
   const { settings } = data;
+  if (!settings.enabled) return null;
   const message = data.problem
-    ? `Email is not going out: ${data.problem}.`
+    ? `Email delivery is not configured properly: ${data.problem}.`
     : settings.restart_needed
       ? 'Email settings were changed after the API started. Restart the API to use them.'
       : settings.allowlist.length > 0

@@ -83,12 +83,12 @@ export default function LoginPage() {
                 : "Enter your work email and we'll send you a link to set a new password."}
             </p>
 
-            <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
+            <form onSubmit={submit} className="mt-8 space-y-4" noValidate autoComplete="off">
               <Field label="Work email" htmlFor="email" required>
                 <Input
                   id="email"
                   type="email"
-                  autoComplete="username"
+                  autoComplete="off"
                   autoFocus
                   required
                   value={email}
@@ -103,7 +103,7 @@ export default function LoginPage() {
                   <Input
                     id="password"
                     type="password"
-                    autoComplete="current-password"
+                    autoComplete="new-password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

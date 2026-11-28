@@ -1,19 +1,23 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, KeyRound, Mail, UserRound } from 'lucide-react';
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { AlertCircle, Camera, KeyRound, Mail, Trash2, Upload, UserRound } from 'lucide-react';
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
+import { CameraCaptureModal } from '@/components/CameraCaptureModal';
 import { DepartmentPicker } from '@/components/DepartmentPicker';
 import { PasswordChecklist } from '@/components/PasswordChecklist';
 import { PlacePicker } from '@/components/PlacePicker';
+import { UserAvatar } from '@/components/UserAvatar';
 import { Button, Card, CardHeader, Field, Input, PageHeader, Select } from '@/components/ui';
 import {
   changeMyEmail,
   changePassword,
   errorMessage,
   fetchMe,
+  removeMyAvatar,
   updateMyProfile,
   updateUser,
+  uploadMyAvatar,
   type UserUpdatePayload,
 } from '@/lib/api';
 import { passwordIssues } from '@/lib/password';
@@ -113,6 +117,29 @@ function Profile({ user }: { user: UserProfile }) {
     useAuth.getState().setUser(updated);
     queryClient.setQueryData(['me'], updated);
   };
+
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+
+  const uploadAvatar = useMutation({
+    mutationFn: (file: File) => uploadMyAvatar(file),
+    onSuccess: (updated) => {
+      adopt(updated);
+      queryClient.invalidateQueries({ queryKey: ['user-avatar', user.id] });
+      toast.success(user.has_avatar ? 'Profile photo updated' : 'Profile photo uploaded');
+    },
+    meta: { errorFallback: 'Could not upload profile photo.' },
+  });
+
+  const deleteAvatar = useMutation({
+    mutationFn: removeMyAvatar,
+    onSuccess: (updated) => {
+      adopt(updated);
+      queryClient.removeQueries({ queryKey: ['user-avatar', user.id] });
+      toast.success('Profile photo removed');
+    },
+    meta: { errorFallback: 'Could not remove profile photo.' },
+  });
 
   // --- personal details ----------------------------------------------------
   // Null until they type, so an admin's edit that arrives on the next refresh
@@ -258,6 +285,77 @@ function Profile({ user }: { user: UserProfile }) {
             : 'Your name, phone and sign-in details. Every change is recorded in the activity log.'
         }
       />
+
+      <Card>
+        <CardHeader
+          title="Profile photo"
+          description="Shown on your profile and workspace card across devices."
+        />
+        <div className="flex flex-wrap items-center gap-5 p-4 sm:p-5">
+          <UserAvatar
+            userId={user.id}
+            fullName={user.full_name}
+            hasAvatar={user.has_avatar}
+            avatarVersion={user.avatar_updated_at}
+            size="lg"
+          />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div>
+              <p className="text-sm font-semibold text-text">{user.full_name}</p>
+              <p className="text-xs text-text-muted">{ROLE_LABELS[user.role]}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={avatarInput}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) uploadAvatar.mutate(f);
+                  e.target.value = '';
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                loading={uploadAvatar.isPending}
+                onClick={() => setCameraOpen(true)}
+              >
+                <Camera size={14} />
+                Camera
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                loading={uploadAvatar.isPending}
+                onClick={() => avatarInput.current?.click()}
+              >
+                <Upload size={14} />
+                {user.has_avatar ? 'Change photo' : 'Upload photo'}
+              </Button>
+              {user.has_avatar && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-text-subtle hover:text-danger"
+                  loading={deleteAvatar.isPending}
+                  onClick={() => deleteAvatar.mutate()}
+                >
+                  <Trash2 size={14} />
+                  Remove
+                </Button>
+              )}
+            </div>
+            <p className="text-2xs text-text-subtle">
+              JPEG, PNG, or WebP up to 5 MB. Stored securely for your account.
+            </p>
+          </div>
+        </div>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -590,6 +688,14 @@ function Profile({ user }: { user: UserProfile }) {
           </form>
         </Card>
       </div>
+
+      <CameraCaptureModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => uploadAvatar.mutate(file)}
+        title="Capture Profile Photo"
+        description="Take a clear profile picture using your camera."
+      />
     </div>
   );
 }

@@ -416,3 +416,51 @@ def test_ai_ticket_autofill_toggle(client, world, tmp_path, monkeypatch):
     assert r_up_on.json()["status"] == "EXTRACTED"
     assert r_up_on.json()["booking_reference"] == "PNR999"
     assert called["count"] == 1
+
+
+def test_manager_can_read_team_cab_telemetry(client, world):
+    made = _raise_cab(client, world)
+    client.post(
+        f"/requests/{made['id']}/recommendation",
+        headers=auth(world["manager"]),
+        json={"recommendation": "RECOMMENDED", "comment": "Approved"},
+    )
+    client.post(
+        f"/requests/{made['id']}/decide",
+        headers=auth(world["ops_admin"]),
+        json={
+            "decisions": [
+                {
+                    "traveller_id": made["travellers"][0]["id"],
+                    "to_status": "APPROVED",
+                    "reason": "Book cab",
+                    "notify_employee": False,
+                }
+            ]
+        },
+    )
+    r_start = client.post(
+        f"/requests/{made['id']}/cab-telemetry/start",
+        headers=auth(world["staff"]),
+        json={"start_odometer_km": 120},
+    )
+    assert r_start.status_code == 201, r_start.text
+    tid = r_start.json()["id"]
+    r_end = client.post(
+        f"/requests/{made['id']}/cab-telemetry/{tid}/end",
+        headers=auth(world["staff"]),
+        json={"end_odometer_km": 150},
+    )
+    assert r_end.status_code == 200, r_end.text
+
+    r_mgr = client.get(
+        f"/requests/{made['id']}/cab-telemetry",
+        headers=auth(world["manager"]),
+    )
+    assert r_mgr.status_code == 200, r_mgr.text
+    rows = r_mgr.json()
+    assert len(rows) == 1
+    assert rows[0]["start_odometer_km"] == 120.0
+    assert rows[0]["end_odometer_km"] == 150.0
+    assert rows[0]["total_km"] == 30.0
+    assert rows[0]["status"] == "COMPLETED"

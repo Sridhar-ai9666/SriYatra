@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Building2,
@@ -26,20 +26,10 @@ import {
   verifyHotelStay,
 } from '@/lib/api';
 import { dayTime } from '@/lib/requests';
+import { getCurrentGps } from '@/lib/geo';
 import { formatInstant } from '@/lib/time';
 import { useAuth } from '@/store/auth';
 import type { HotelStayVerification, RequestStatus } from '@/types';
-
-function getCurrentGps(): Promise<{ lat: number; lng: number } | null> {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => resolve(null),
-      { timeout: 5000 }
-    );
-  });
-}
 
 interface HotelStayVerificationCardProps {
   requestId: number;
@@ -68,7 +58,9 @@ export function HotelStayVerificationCard({
   const { data: verifications = [], isLoading } = useQuery<HotelStayVerification[]>({
     queryKey: ['hotel-verification', requestId],
     queryFn: () => fetchHotelVerifications(requestId),
-    refetchInterval: 8000,
+    placeholderData: keepPreviousData,
+    retry: false,
+    refetchInterval: 20000,
     refetchOnWindowFocus: true,
   });
 
@@ -231,7 +223,7 @@ export function HotelStayVerificationCard({
                   <p className="text-2xs text-text-muted">
                     {v.check_in_time ? formatInstant(v.check_in_time) : '—'}
                   </p>
-                  {v.check_in_lat != null && v.check_in_lng != null && (
+                  {(v.check_in_location_name || (v.check_in_lat != null && v.check_in_lng != null)) ? (
                     <div className="mt-1 space-y-0.5">
                       {v.check_in_location_name && (
                         <p className="flex items-start gap-1 text-2xs font-medium text-text">
@@ -239,16 +231,20 @@ export function HotelStayVerificationCard({
                           <span>{v.check_in_location_name}</span>
                         </p>
                       )}
-                      <a
-                        href={`https://www.google.com/maps?q=${v.check_in_lat},${v.check_in_lng}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-2xs text-text-subtle hover:text-primary hover:underline"
-                      >
-                        {!v.check_in_location_name && <MapPin size={10} />}
-                        {v.check_in_lat.toFixed(4)}, {v.check_in_lng.toFixed(4)}
-                      </a>
+                      {v.check_in_lat != null && v.check_in_lng != null && (
+                        <a
+                          href={`https://www.google.com/maps?q=${v.check_in_lat},${v.check_in_lng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-2xs text-text-subtle hover:text-primary hover:underline"
+                        >
+                          {!v.check_in_location_name && <MapPin size={10} />}
+                          {v.check_in_lat.toFixed(4)}, {v.check_in_lng.toFixed(4)}
+                        </a>
+                      )}
                     </div>
+                  ) : (
+                    <p className="mt-1 text-2xs italic text-text-subtle">Location not captured on check-in</p>
                   )}
                   {v.check_in_photo_url && (
                     <div className="mt-1.5">
@@ -413,10 +409,27 @@ function HotelCheckInModal({
   const [remarks, setRemarks] = useState('');
   const [uploading, setUploading] = useState(false);
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [cachedGps, setCachedGps] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'detecting' | 'ready' | 'unavailable'>('detecting');
+
+  const detectLocation = async () => {
+    setGpsStatus('detecting');
+    const pos = await getCurrentGps();
+    if (pos) {
+      setCachedGps(pos);
+      setGpsStatus('ready');
+    } else {
+      setGpsStatus('unavailable');
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) void detectLocation();
+  }, [isOpen]);
 
   const inMutation = useMutation({
     mutationFn: async () => {
-      const gps = await getCurrentGps();
+      const gps = cachedGps ?? (await getCurrentGps());
       return hotelCheckIn(requestId, {
         room_number: roomNumber.trim(),
         check_in_lat: gps?.lat,
@@ -466,6 +479,26 @@ function HotelCheckInModal({
             placeholder="e.g. 304, Deluxe 2"
           />
         </Field>
+
+        <div className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-surface-sunken px-3 py-2 text-2xs">
+          <span className="flex items-center gap-1.5 text-text-muted">
+            <MapPin size={12} className={gpsStatus === 'ready' ? 'text-emerald-600' : 'text-text-subtle'} />
+            {gpsStatus === 'ready' && cachedGps
+              ? `GPS captured (${cachedGps.lat.toFixed(4)}, ${cachedGps.lng.toFixed(4)})`
+              : gpsStatus === 'detecting'
+                ? 'Detecting check-in GPS location…'
+                : 'Location unavailable (check browser GPS permission)'}
+          </span>
+          {gpsStatus !== 'detecting' && (
+            <button
+              type="button"
+              onClick={() => void detectLocation()}
+              className="font-medium text-primary hover:underline"
+            >
+              Refresh GPS
+            </button>
+          )}
+        </div>
 
         {/* Check-In Photo via Camera or File */}
         <div className="space-y-1.5">

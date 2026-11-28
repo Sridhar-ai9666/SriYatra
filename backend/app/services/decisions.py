@@ -88,6 +88,7 @@ _DETAIL_LABELS = (
     ("seat", "Seat / berth"),
     ("hotel_name", "Hotel"),
     ("hotel_address", "Address"),
+    ("google_maps_url", "Google Maps"),
     ("notes", "Notes"),
 )
 

@@ -272,6 +272,22 @@ export const changePassword = (current_password: string, new_password: string) =
 export const updateMyProfile = (payload: ProfileUpdate) =>
   api.patch<UserProfile>('/auth/me', payload).then((r) => r.data);
 
+export const uploadMyAvatar = (file: File) => {
+  const form = new FormData();
+  form.append('file', file);
+  return api
+    .post<UserProfile>('/auth/me/avatar', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    .then((r) => r.data);
+};
+
+export const removeMyAvatar = () =>
+  api.delete<UserProfile>('/auth/me/avatar').then((r) => r.data);
+
+export const fetchUserAvatarBlob = (userId: number) =>
+  api.get<Blob>(`/users/${userId}/avatar`, { responseType: 'blob' }).then((r) => r.data);
+
 export const changeMyEmail = (new_email: string, current_password: string) =>
   api
     .post<UserProfile>('/auth/me/email', { new_email, current_password })

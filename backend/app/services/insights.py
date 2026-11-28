@@ -24,9 +24,12 @@ from sqlalchemy.orm import Session, selectinload
 from app.core import clock
 from app.core.enums import RequestStatus, RequestType, TravellerStatus, UserStatus
 from app.models.department import Department
+from app.models.expense import ExpenseClaim
 from app.models.project import Project
 from app.models.request import RequestTraveller, TravelRequest
+from app.models.telemetry import CabTelemetry
 from app.models.user import User
+from app.models.vendor import Vendor
 from app.services import costs
 from app.services import requests as request_service
 
@@ -625,6 +628,158 @@ def dashboard(db: Session, tenant_id: str, filters: Filters) -> dict:
             ({**p, "spent": str(p["spent"])} for p in travellers.values()),
             key=lambda p: (-p["count"], p["full_name"]),
         )[:10],
+        **deep_dive_metrics(db, tenant_id, rows, filters),
+    }
+
+
+def deep_dive_metrics(
+    db: Session, tenant_id: str, rows: list[RequestTraveller], filters: Filters | None = None
+) -> dict:
+    """Shared deep-dive insights for both Admin Dashboard and Cost Analytics:
+    top vendor spend, SLA turnaround timings, hotel room-nights, cab distance,
+    and out-of-pocket reimbursement claim summary.
+    """
+    vendor_buckets: dict[int, dict] = {}
+    vendor_ids: set[int] = set()
+    req_ids: set[int] = set()
+    manager_hours: list[float] = []
+    booking_hours: list[float] = []
+    lead_days: list[int] = []
+    hotel_nights = 0
+    hotel_spend = Decimal("0.00")
+    hotel_costed_nights = 0
+
+    for row in rows:
+        req = row.request
+        if req.is_cancelled:
+            continue
+        req_ids.add(req.id)
+
+        if req.submitted_at:
+            if row.manager_reviewed_at and row.manager_reviewed_at >= req.submitted_at:
+                manager_hours.append(
+                    (row.manager_reviewed_at - req.submitted_at).total_seconds() / 3600.0
+                )
+            if row.decided_at and row.decided_at >= req.submitted_at:
+                booking_hours.append(
+                    (row.decided_at - req.submitted_at).total_seconds() / 3600.0
+                )
+            trip_day = movement_date(req)
+            if trip_day is not None:
+                lead = (trip_day - req.submitted_at.date()).days
+                if 0 <= lead <= 365:
+                    lead_days.append(lead)
+
+        if row.status in SPENT:
+            nights = _nights(req) or 0
+            if req.request_type is RequestType.HOTEL:
+                hotel_nights += nights
+                if row.cost_amount is not None and nights > 0:
+                    hotel_spend += costs.to_money(row.cost_amount)
+                    hotel_costed_nights += nights
+
+            vid = row.vendor_id or req.assigned_vendor_id
+            if vid is not None:
+                vendor_ids.add(vid)
+                vb = vendor_buckets.setdefault(
+                    vid,
+                    {"vendor_id": vid, "spent": Decimal("0.00"), "trips": set(), "people": set()},
+                )
+                vb["trips"].add(req.id)
+                vb["people"].add(row.user_id)
+                if row.cost_amount is not None:
+                    vb["spent"] += costs.to_money(row.cost_amount)
+
+    vendor_names = {}
+    if vendor_ids:
+        vendor_names = dict(
+            db.execute(select(Vendor.id, Vendor.name).where(Vendor.id.in_(vendor_ids))).all()
+        )
+
+    by_vendor = sorted(
+        [
+            {
+                "vendor_id": vid,
+                "vendor_name": vendor_names.get(vid, f"Vendor #{vid}"),
+                "spent": str(b["spent"]),
+                "trips": len(b["trips"]),
+                "travellers": len(b["people"]),
+            }
+            for vid, b in vendor_buckets.items()
+        ],
+        key=lambda v: (-Decimal(v["spent"]), -v["trips"], v["vendor_name"]),
+    )[:8]
+
+    total_cab_km = 0.0
+    if req_ids:
+        km_rows = db.execute(
+            select(CabTelemetry.total_km).where(
+                CabTelemetry.tenant_id == tenant_id,
+                CabTelemetry.request_id.in_(req_ids),
+                CabTelemetry.total_km.is_not(None),
+            )
+        ).scalars().all()
+        total_cab_km = round(sum(float(k) for k in km_rows if k is not None), 1)
+
+    exp_stmt = select(ExpenseClaim).where(ExpenseClaim.tenant_id == tenant_id)
+    if filters:
+        if filters.user_id is not None:
+            exp_stmt = exp_stmt.where(ExpenseClaim.user_id == filters.user_id)
+        if filters.project_id is not None:
+            exp_stmt = exp_stmt.where(ExpenseClaim.project_id == filters.project_id)
+        if filters.since is not None:
+            exp_stmt = exp_stmt.where(ExpenseClaim.travel_end_date >= filters.since)
+        if filters.until is not None:
+            exp_stmt = exp_stmt.where(ExpenseClaim.travel_start_date <= filters.until)
+
+    claims = db.execute(exp_stmt).scalars().all()
+    if filters and filters.department_id is not None:
+        claims = [
+            c for c in claims
+            if (c.user.department_id if c.user else 0) == filters.department_id
+        ]
+
+    claimed_sum = Decimal("0.00")
+    approved_sum = Decimal("0.00")
+    settled_sum = Decimal("0.00")
+    pending_claims = 0
+    settled_claims = 0
+    for c in claims:
+        claimed_sum += costs.to_money(c.total_claimed_amount)
+        if c.total_approved_amount is not None:
+            approved_sum += costs.to_money(c.total_approved_amount)
+        status_str = str(c.status)
+        if status_str in ("SUBMITTED", "MANAGER_ENDORSED"):
+            pending_claims += 1
+        if status_str == "SETTLED":
+            settled_claims += 1
+            settled_sum += costs.to_money(c.total_approved_amount or c.total_claimed_amount)
+
+    deducted_savings = max(Decimal("0.00"), claimed_sum - approved_sum) if approved_sum > 0 else Decimal("0.00")
+
+    return {
+        "by_vendor": by_vendor,
+        "expenses": {
+            "total_claims": len(claims),
+            "pending_count": pending_claims,
+            "settled_count": settled_claims,
+            "claimed_amount": str(claimed_sum),
+            "approved_amount": str(approved_sum),
+            "deducted_savings": str(deducted_savings),
+            "settled_amount": str(settled_sum),
+        },
+        "operations": {
+            "avg_manager_hours": round(sum(manager_hours) / len(manager_hours), 1) if manager_hours else None,
+            "avg_booking_hours": round(sum(booking_hours) / len(booking_hours), 1) if booking_hours else None,
+            "avg_lead_days": round(sum(lead_days) / len(lead_days), 1) if lead_days else None,
+            "hotel_nights": hotel_nights,
+            "avg_hotel_nightly_rate": (
+                str((hotel_spend / hotel_costed_nights).quantize(costs.PAISA))
+                if hotel_costed_nights > 0
+                else "0.00"
+            ),
+            "total_cab_km": total_cab_km,
+        },
     }
 
 

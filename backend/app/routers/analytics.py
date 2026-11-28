@@ -29,16 +29,19 @@ from app.schemas.analytics import (
     CostPreviewRow,
     CostSplit,
     DeploymentRow,
+    ExpenseSummary,
+    OperationalMetrics,
     Overview,
     PersonSpend,
     PlaceSpend,
     TrendPoint,
     TypeSpend,
     UncostedRow,
+    VendorSpend,
 )
 from app.routers.insights import ReportFilters
 from app.schemas.request import RequestRead
-from app.services import analytics, audit, cost_entry, costs, invoices, notifications
+from app.services import analytics, audit, cost_entry, costs, insights, invoices, notifications
 from app.services import requests as svc
 
 router = APIRouter(tags=["analytics"])
@@ -239,6 +242,7 @@ def bundle(actor: FinanceOrAdmin, db: DbSession, filters: ReportFilters) -> Anal
         rows, since=filters.since, until=filters.until, today=clock.local_today()
     )
     tenant = actor.tenant_id
+    deep = insights.deep_dive_metrics(db, tenant, rows, filters)
     return AnalyticsBundle(
         since=trend["since"],
         until=trend["until"],
@@ -253,6 +257,9 @@ def bundle(actor: FinanceOrAdmin, db: DbSession, filters: ReportFilters) -> Anal
         deployment=[DeploymentRow(**r) for r in analytics.deployment(db, tenant, rows=rows)],
         deployed_people=analytics.deployed_people(db, tenant, rows=rows),
         uncosted=[UncostedRow(**r) for r in analytics.uncosted_bookings(db, tenant, rows=rows)],
+        by_vendor=[VendorSpend(**v) for v in deep["by_vendor"]],
+        expenses=ExpenseSummary(**deep["expenses"]),
+        operations=OperationalMetrics(**deep["operations"]),
     )
 
 

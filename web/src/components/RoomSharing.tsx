@@ -72,10 +72,26 @@ export function roomPayload(
   return {};
 }
 
+function colleagueHotelLabel(match: CoStayMatch): string {
+  if (match.hotel_name) {
+    const tag =
+      match.hotel_source === 'BOOKED'
+        ? ' (Booked)'
+        : match.hotel_source === 'SELECTED'
+          ? ' (Selected)'
+          : '';
+    return `Hotel: ${match.hotel_name}${tag}`;
+  }
+  if (match.proposed_hotels && match.proposed_hotels.length > 0) {
+    return `Proposed: ${match.proposed_hotels.join(', ')}`;
+  }
+  return 'Hotel not selected yet';
+}
+
 function matchDetail(match: CoStayMatch): string {
   const parts = [
     match.designation ? DESIGNATION_LABELS[match.designation] : null,
-    match.hotel_name ? `Hotel: ${match.hotel_name}` : null,
+    colleagueHotelLabel(match),
     stayDates(match),
     match.overlapping_nights > 0
       ? `${match.overlapping_nights} ${match.overlapping_nights === 1 ? 'night' : 'nights'} in common`
@@ -246,80 +262,111 @@ export function RoomAllotment({
   }
 
   const busy = (withUserId: number | null) => allot.isPending && allot.variables === withUserId;
+  const matches = traveller.room_matches ?? [];
   const partner = traveller.share_with_name ?? 'a colleague';
   const asked = traveller.room_sharing === 'SHARE_EXISTING' && traveller.share_with_user_id;
+  const partnerMatch = asked
+    ? matches.find((m) => m.user_id === traveller.share_with_user_id)
+    : undefined;
+  const partnerHotel = partnerMatch ? ` · ${colleagueHotelLabel(partnerMatch)}` : '';
+  const otherMatches = asked
+    ? matches.filter((m) => m.user_id !== traveller.share_with_user_id)
+    : matches;
+
+  const renderMatchList = (list: CoStayMatch[], heading: string, actionLabel: string) => {
+    if (list.length === 0) return null;
+    return (
+      <div className="rounded-md border border-info/40 bg-info-soft px-2.5 py-2">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-info">
+          <Users size={13} />
+          {heading}
+          {traveller.room_sharing === 'SEPARATE_ROOM' && (
+            <span className="font-normal text-text-subtle">(asked for a room of their own)</span>
+          )}
+        </p>
+        <ul className="mt-1.5 space-y-1.5">
+          {list.map((match) => (
+            <li key={match.user_id} className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 text-xs text-text-muted">
+                <span className="font-medium text-text">{match.full_name}</span> ·{' '}
+                {matchDetail(match)}
+                {match.same_hotel && (
+                  <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    Same Hotel
+                  </span>
+                )}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="ml-auto"
+                loading={busy(match.user_id)}
+                onClick={() => allot.mutate(match.user_id)}
+              >
+                {actionLabel}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
 
   if (asked && traveller.share_confirmed) {
     return (
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="inline-flex items-center gap-1.5 rounded-md bg-success-soft px-2 py-1 font-medium text-success">
-          <BedDouble size={13} />
-          Sharing a room with {partner}
-        </span>
-        <Button size="sm" variant="ghost" loading={busy(null)} onClick={() => allot.mutate(null)}>
-          Separate rooms
-        </Button>
+      <div className="space-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-success-soft px-2 py-1 font-medium text-success">
+            <BedDouble size={13} />
+            Sharing a room with {partner}
+            {partnerHotel && <span className="font-normal opacity-90">{partnerHotel}</span>}
+          </span>
+          <Button size="sm" variant="ghost" loading={busy(null)} onClick={() => allot.mutate(null)}>
+            Separate rooms
+          </Button>
+        </div>
+        {renderMatchList(
+          otherMatches,
+          `Other same-gender colleagues in ${request.hotel_city} on these dates (${otherMatches.length})`,
+          'Switch to share',
+        )}
       </div>
     );
   }
 
   if (asked) {
     return (
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="inline-flex items-center gap-1.5 rounded-md bg-info-soft px-2 py-1 font-medium text-info">
-          <BedDouble size={13} />
-          Asked to share a room with {partner}
-        </span>
-        <Button
-          size="sm"
-          variant="secondary"
-          loading={busy(traveller.share_with_user_id)}
-          onClick={() => allot.mutate(traveller.share_with_user_id)}
-        >
-          Allot same room
-        </Button>
-        <Button size="sm" variant="ghost" loading={busy(null)} onClick={() => allot.mutate(null)}>
-          Own room
-        </Button>
+      <div className="space-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-info-soft px-2 py-1 font-medium text-info">
+            <BedDouble size={13} />
+            Asked to share a room with {partner}
+            {partnerHotel && <span className="font-normal opacity-90">{partnerHotel}</span>}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={busy(traveller.share_with_user_id)}
+            onClick={() => allot.mutate(traveller.share_with_user_id)}
+          >
+            Allot same room
+          </Button>
+          <Button size="sm" variant="ghost" loading={busy(null)} onClick={() => allot.mutate(null)}>
+            Own room
+          </Button>
+        </div>
+        {renderMatchList(
+          otherMatches,
+          `Other same-gender colleagues in ${request.hotel_city} on these dates (${otherMatches.length})`,
+          'Allot same room',
+        )}
       </div>
     );
   }
 
-  const matches = traveller.room_matches ?? [];
-  if (matches.length === 0) return null;
-  return (
-    <div className="rounded-md border border-info/40 bg-info-soft px-2.5 py-2">
-      <p className="flex items-center gap-1.5 text-xs font-semibold text-info">
-        <Users size={13} />
-        Can share a room - same gender, staying in {request.hotel_city} on these nights
-        {traveller.room_sharing === 'SEPARATE_ROOM' && (
-          <span className="font-normal text-text-subtle">(asked for a room of their own)</span>
-        )}
-      </p>
-      <ul className="mt-1.5 space-y-1.5">
-        {matches.map((match) => (
-          <li key={match.user_id} className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 text-xs text-text-muted">
-              <span className="font-medium text-text">{match.full_name}</span> ·{' '}
-              {matchDetail(match)}
-              {match.same_hotel && (
-                <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-2xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                  Same Hotel
-                </span>
-              )}
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="ml-auto"
-              loading={busy(match.user_id)}
-              onClick={() => allot.mutate(match.user_id)}
-            >
-              Allot same room
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </div>
+  return renderMatchList(
+    matches,
+    `Can share a room - same gender, staying in ${request.hotel_city} on these nights (${matches.length})`,
+    'Allot same room',
   );
 }

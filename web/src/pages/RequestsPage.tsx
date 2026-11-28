@@ -1146,70 +1146,117 @@ export default function RequestsPage() {
                     </div>
                   )}
 
-                  {/* Co-stay offers apply to the requester's own bed, so they are
-                      shown only to the person who raised the stay, and only while
-                      the request is still theirs to change. */}
+                  {/* Co-stay offers apply to the requester's own bed, across pending,
+                      manager-reviewed, approved, and hotel-proposal stages until booked. */}
                   {open &&
                     isOwner &&
-                    request.is_editable &&
+                    !request.is_draft &&
+                    !request.is_cancelled &&
                     request.request_type === 'HOTEL' &&
                     myRow &&
-                    myRow.room_sharing === 'NOT_OFFERED' &&
-                    (detail.data?.costay_matches.length ?? 0) > 0 && (
-                      <div className="mt-3 rounded-md border border-info/40 bg-info-soft px-3 py-2.5">
-                        <p className="flex items-center gap-1.5 text-xs font-semibold text-info">
-                          <Users size={13} />
-                          Share a room?
-                        </p>
-                        <ul className="mt-2 space-y-1.5">
-                          {(detail.data?.costay_matches ?? []).map((match) => (
-                            <li
-                              key={match.user_id}
-                              className="flex flex-wrap items-center gap-2 text-xs text-text-muted"
-                            >
-                              <span className="font-medium text-text">{match.full_name}</span>
-                              <span className="text-text-subtle">
-                                {match.overlapping_nights}{' '}
-                                {match.overlapping_nights === 1 ? 'night' : 'nights'} in common
-                              </span>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                className="ml-auto"
-                                loading={share.isPending}
-                                onClick={() =>
-                                  share.mutate({
-                                    requestId: request.id,
-                                    travellerId: myRow.id,
-                                    withUserId: match.user_id,
-                                  })
-                                }
-                              >
-                                Ask to share
-                              </Button>
-                            </li>
-                          ))}
-                        </ul>
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                          <p className="text-2xs text-text-subtle">
-                            An admin confirms any shared room before it is booked, and your
-                            colleague is told you asked.
+                    (myRow.status === 'PENDING' || myRow.status === 'APPROVED') &&
+                    ((detail.data?.costay_matches.length ?? 0) > 0 || myRow.room_sharing !== 'NOT_OFFERED') && (
+                      <div className="mt-3 rounded-md border border-info/40 bg-info-soft px-3 py-2.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="flex items-center gap-1.5 text-xs font-semibold text-info">
+                            <Users size={13} />
+                            {(() => {
+                              const pMatch = myRow.share_with_user_id
+                                ? (detail.data?.costay_matches ?? []).find(
+                                    (m) => m.user_id === myRow.share_with_user_id,
+                                  )
+                                : undefined;
+                              const pHotel = pMatch?.hotel_name
+                                ? ` · Hotel: ${pMatch.hotel_name}`
+                                : pMatch?.proposed_hotels?.length
+                                  ? ` · Proposed: ${pMatch.proposed_hotels.join(', ')}`
+                                  : '';
+                              if (myRow.share_confirmed) {
+                                return `Confirmed: Sharing double room with ${myRow.share_with_name ?? 'colleague'}${pHotel}`;
+                              }
+                              if (myRow.room_sharing === 'SHARE_EXISTING') {
+                                return `Requested room share with ${myRow.share_with_name ?? 'colleague'}${pHotel} (awaiting Admin / Vendor confirmation)`;
+                              }
+                              if (myRow.room_sharing === 'SEPARATE_ROOM') {
+                                return 'Room preference: Separate room';
+                              }
+                              return `Same-gender colleagues in ${request.hotel_city ?? 'this city'} on your dates (${detail.data?.costay_matches.length ?? 0})`;
+                            })()}
                           </p>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            loading={share.isPending}
-                            onClick={() =>
-                              share.mutate({
-                                requestId: request.id,
-                                travellerId: myRow.id,
-                                withUserId: null,
-                              })
-                            }
-                          >
-                            Separate room
-                          </Button>
                         </div>
+
+                        {!myRow.share_confirmed && (detail.data?.costay_matches.length ?? 0) > 0 && (
+                          <>
+                            <ul className="space-y-1.5">
+                              {(detail.data?.costay_matches ?? []).map((match) => {
+                                const alreadyPicked =
+                                  myRow.room_sharing === 'SHARE_EXISTING' &&
+                                  myRow.share_with_user_id === match.user_id;
+                                const hotelInfo = match.hotel_name
+                                  ? `Hotel: ${match.hotel_name}${match.hotel_source === 'BOOKED' ? ' (Booked)' : match.hotel_source === 'SELECTED' ? ' (Selected)' : ''}`
+                                  : match.proposed_hotels && match.proposed_hotels.length > 0
+                                    ? `Proposed: ${match.proposed_hotels.join(', ')}`
+                                    : 'Hotel not picked yet';
+                                return (
+                                  <li
+                                    key={match.user_id}
+                                    className="flex flex-wrap items-center gap-2 text-xs text-text-muted rounded border border-border/50 bg-surface/60 px-2.5 py-1.5"
+                                  >
+                                    <span className="font-medium text-text">{match.full_name}</span>
+                                    <span className="text-2xs text-text-muted">· {hotelInfo}</span>
+                                    {match.same_hotel && (
+                                      <span className="inline-flex items-center rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                        Same Hotel
+                                      </span>
+                                    )}
+                                    <span className="text-2xs text-text-subtle">
+                                      {match.overlapping_nights}{' '}
+                                      {match.overlapping_nights === 1 ? 'night' : 'nights'} in common
+                                    </span>
+                                    <Button
+                                      size="sm"
+                                      variant={alreadyPicked ? 'primary' : 'secondary'}
+                                      className="ml-auto h-7 text-2xs"
+                                      disabled={alreadyPicked}
+                                      loading={share.isPending}
+                                      onClick={() =>
+                                        share.mutate({
+                                          requestId: request.id,
+                                          travellerId: myRow.id,
+                                          withUserId: match.user_id,
+                                        })
+                                      }
+                                    >
+                                      {alreadyPicked ? 'Requested' : 'Ask to share'}
+                                    </Button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <p className="text-2xs text-text-subtle">
+                                An admin or assigned vendor confirms the double-sharing room before booking, and your colleague is notified.
+                              </p>
+                              {myRow.room_sharing !== 'SEPARATE_ROOM' && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 text-2xs"
+                                  loading={share.isPending}
+                                  onClick={() =>
+                                    share.mutate({
+                                      requestId: request.id,
+                                      travellerId: myRow.id,
+                                      withUserId: null,
+                                    })
+                                  }
+                                >
+                                  Separate room
+                                </Button>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </div>
                     )}
 
@@ -1219,6 +1266,8 @@ export default function RequestsPage() {
                         requestId={request.id}
                         requestStatus={request.status}
                         requesterId={request.requester_id}
+                        costayMatches={detail.data?.costay_matches}
+                        hotelCity={request.hotel_city}
                         onUpdated={refresh}
                       />
                       <HotelStayVerificationCard

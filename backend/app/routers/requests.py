@@ -36,6 +36,7 @@ from app.core.enums import (
     RequestPriority,
     RequestStatus,
     RequestType,
+    Role,
     RoomSharingChoice,
     StayVerificationStatus,
     TelemetryStatus,
@@ -985,7 +986,11 @@ def set_room_sharing(
     """
     row = _load(db, request_id, user)
     _assert_owner(row, user)
-    svc.assert_editable(row)
+    if row.is_draft or row.is_cancelled:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot update room sharing on a draft or cancelled stay.",
+        )
 
     if row.request_type is not RequestType.HOTEL:
         raise HTTPException(
@@ -997,6 +1002,11 @@ def set_room_sharing(
     if traveller is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="That traveller is not on this request."
+        )
+    if traveller.status not in (TravellerStatus.PENDING, TravellerStatus.APPROVED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Room sharing can no longer be changed once booked or decided.",
         )
 
     if payload.choice is RoomSharingChoice.SHARE_EXISTING:
@@ -1099,12 +1109,12 @@ def allot_room(
     request_id: int,
     traveller_id: int,
     payload: RoomAllotPayload,
-    actor: AdminUser,
+    actor: CurrentUser,
     http_request: Request,
     db: DbSession,
     background: BackgroundTasks,
 ) -> RequestRead:
-    """An admin decides where a hotel traveller sleeps.
+    """An admin or the assigned vendor decides where a hotel traveller sleeps.
 
     With a colleague: the two are put in one room - each traveller row points at
     the other and is confirmed - provided they may share (same stated gender)
@@ -1113,6 +1123,18 @@ def allot_room(
     both sides.
     """
     row = _load(db, request_id, actor)
+    if not (
+        actor.is_admin
+        or (
+            actor.role is Role.VENDOR
+            and actor.vendor_id is not None
+            and row.assigned_vendor_id == actor.vendor_id
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins or the assigned vendor can allot hotel rooms.",
+        )
     if row.request_type is not RequestType.HOTEL or row.is_cancelled or row.is_draft:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

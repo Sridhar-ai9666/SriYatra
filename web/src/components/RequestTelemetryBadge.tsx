@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Building2, Car, CheckCircle2, Clock } from 'lucide-react';
 
 import { fetchCabTelemetries, fetchHotelVerifications } from '@/lib/api';
@@ -39,20 +39,24 @@ export function RequestTelemetryBadge({
     queryKey: ['cab-telemetry', requestId],
     queryFn: () => fetchCabTelemetries(requestId),
     enabled: isLive && isCab,
-    refetchInterval: 15000,
+    placeholderData: keepPreviousData,
+    retry: false,
+    refetchInterval: 30000,
   });
 
   const hotelQuery = useQuery<HotelStayVerification[]>({
     queryKey: ['hotel-verification', requestId],
     queryFn: () => fetchHotelVerifications(requestId),
     enabled: isLive && isHotel,
-    refetchInterval: 15000,
+    placeholderData: keepPreviousData,
+    retry: false,
+    refetchInterval: 30000,
   });
 
   if (!isLive || (!isCab && !isHotel)) return null;
 
   if (isCab) {
-    if (cabQuery.isLoading) return null;
+    if (cabQuery.isLoading || cabQuery.isError) return null;
     const trips = cabQuery.data ?? [];
     const active = trips.find((t) => t.status === 'IN_PROGRESS');
     if (active) {
@@ -90,7 +94,7 @@ export function RequestTelemetryBadge({
     );
   }
 
-  if (hotelQuery.isLoading) return null;
+  if (hotelQuery.isLoading || hotelQuery.isError) return null;
   const stays = hotelQuery.data ?? [];
   const activeStay = stays.find((v) => v.status === 'CHECKED_IN');
   if (activeStay) {

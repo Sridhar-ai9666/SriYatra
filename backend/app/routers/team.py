@@ -203,7 +203,7 @@ def _tell_admins(db: Session, change: TeamChange, manager: User) -> list[int]:
     return queued
 
 
-def _tell_manager(db: Session, change: TeamChange, admin: User) -> list[int]:
+def _tell_manager(db: Session, change: TeamChange, admin: User, *, send_email: bool = True) -> list[int]:
     manager = change.requested_by
     if manager is None:
         return []
@@ -222,6 +222,7 @@ def _tell_manager(db: Session, change: TeamChange, admin: User) -> list[int]:
             body=f"{what}.{comment}",
             email_subject=f"Team change {verdict}: {_subject(change)}"[:255],
             email_body=f"Hello {manager.full_name.split()[0]},\n\n{what}.{comment}\n\nSee your team: {link}",
+            send_email=send_email,
             deliver_now=False,
         )
     )
@@ -526,7 +527,10 @@ def approve(
             change.target_user_id = new_member.id
         _decided(change, admin, TeamChangeStatus.APPROVED, payload.comment)
         _record(db, change, admin, AuditAction.APPROVE, summary, request, reason=payload.comment)
-        queued = _tell_manager(db, change, admin)
+        # On an ADD with email enabled, the new employee receives the invite/set-password
+        # link directly with the manager in CC — skip sending a duplicate email to the manager.
+        tell_via_email = not (change.kind is TeamChangeKind.ADD and payload.send_email)
+        queued = _tell_manager(db, change, admin, send_email=tell_via_email)
 
     invite = None
     if change.kind is TeamChangeKind.ADD:
@@ -550,6 +554,7 @@ def approve(
             ),
             request,
             before_commit=settle,
+            cc_emails=[manager.email] if manager.email else None,
         )
     else:
         target = _target_still_on_team(change, manager)

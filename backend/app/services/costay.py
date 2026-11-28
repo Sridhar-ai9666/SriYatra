@@ -32,7 +32,7 @@ matching and the disclosure rules above do not move.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from fastapi import HTTPException, status as http_status
@@ -78,7 +78,60 @@ class CoStayMatch:
     overlapping_nights: int
     status: str
     hotel_name: str | None = None
+    hotel_address: str | None = None
+    google_maps_url: str | None = None
+    hotel_notes: str | None = None
+    booking_reference: str | None = None
+    hotel_source: str | None = None
+    proposed_hotels: list[str] = field(default_factory=list)
     same_hotel: bool = False
+
+
+def _colleague_hotel_snapshot(
+    request: TravelRequest, traveller: RequestTraveller, *, include_booking_ref: bool
+) -> dict:
+    """Extract a colleague's booked, selected, or proposed hotel details cleanly."""
+    details = traveller.booking_details if isinstance(traveller.booking_details, dict) else {}
+    if details.get("hotel_name") or details.get("hotel_address") or details.get("google_maps_url"):
+        return {
+            "hotel_name": details.get("hotel_name"),
+            "hotel_address": details.get("hotel_address"),
+            "google_maps_url": details.get("google_maps_url"),
+            "hotel_notes": details.get("notes"),
+            "booking_reference": traveller.booking_reference if include_booking_ref else None,
+            "hotel_source": "BOOKED",
+            "proposed_hotels": [],
+        }
+
+    prop = getattr(request, "selected_hotel_proposal", None)
+    if prop is not None:
+        addr = ", ".join(part for part in (prop.address, prop.landmark) if part) or None
+        notes_parts = [
+            f"Room: {prop.room_category}" if prop.room_category else None,
+            f"Amenities: {', '.join(prop.amenities)}" if prop.amenities else None,
+            prop.vendor_notes or None,
+        ]
+        return {
+            "hotel_name": prop.hotel_name,
+            "hotel_address": addr,
+            "google_maps_url": prop.google_maps_url,
+            "hotel_notes": " · ".join(p for p in notes_parts if p) or None,
+            "booking_reference": None,
+            "hotel_source": "SELECTED",
+            "proposed_hotels": [],
+        }
+
+    proposals = getattr(request, "hotel_proposals", None) or []
+    proposed_names = [p.hotel_name for p in proposals if getattr(p, "hotel_name", None)]
+    return {
+        "hotel_name": None,
+        "hotel_address": None,
+        "google_maps_url": None,
+        "hotel_notes": None,
+        "booking_reference": None,
+        "hotel_source": "PROPOSED" if proposed_names else None,
+        "proposed_hotels": proposed_names,
+    }
 
 
 def _overlap_nights(a_in: date, a_out: date, b_in: date, b_out: date) -> int:
@@ -98,6 +151,7 @@ def find_matches(
     exclude_request_id: int | None = None,
     upcoming_from: date | None = None,
     hotel_name: str | None = None,
+    include_booking_ref: bool = False,
 ) -> list[CoStayMatch]:
     """Colleagues this person could be offered a shared room with.
 
@@ -165,11 +219,10 @@ def find_matches(
             if nights <= 0:
                 continue
 
-        colleague_hotel = None
-        if getattr(request, "selected_hotel_proposal", None):
-            colleague_hotel = request.selected_hotel_proposal.hotel_name
-        elif traveller.booking_details and isinstance(traveller.booking_details, dict):
-            colleague_hotel = traveller.booking_details.get("hotel_name")
+        snap = _colleague_hotel_snapshot(
+            request, traveller, include_booking_ref=include_booking_ref
+        )
+        colleague_hotel = snap["hotel_name"]
 
         is_same_hotel = False
         if hotel_name and colleague_hotel:
@@ -188,6 +241,12 @@ def find_matches(
                 overlapping_nights=nights,
                 status=str(traveller.status),
                 hotel_name=colleague_hotel,
+                hotel_address=snap["hotel_address"],
+                google_maps_url=snap["google_maps_url"],
+                hotel_notes=snap["hotel_notes"],
+                booking_reference=snap["booking_reference"],
+                hotel_source=snap["hotel_source"],
+                proposed_hotels=snap["proposed_hotels"],
                 same_hotel=is_same_hotel,
             )
         )

@@ -138,6 +138,10 @@ class User(Base, TenantMixin, TimestampMixin):
     #: When an Admin or Manager unlocks an employee who exceeded missed telemetry limits
     telemetry_unlocked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
+    #: Relative path to the user's profile picture in upload storage (e.g. "avatars/5/uuid.jpg").
+    avatar_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    avatar_updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
     created_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -157,6 +161,10 @@ class User(Base, TenantMixin, TimestampMixin):
     @property
     def has_password(self) -> bool:
         return bool(self.password_hash)
+
+    @property
+    def has_avatar(self) -> bool:
+        return bool(self.avatar_path)
 
     @property
     def manager_name(self) -> str | None:

@@ -14,7 +14,7 @@
 **Sriyatra** is an integrated enterprise web and mobile platform engineered for **DesignBoxed Innovations Pvt. Ltd.** to manage end-to-end field logistics, intercity travel, local vehicle movements, hotel accommodations, and employee expense reimbursements. The platform supports field operatives deployed across state campaigns, supervised by field managers, fulfilled by contracted travel and accommodation vendors, audited and settled by the finance team, and governed by operations administrators and executive leadership.
 
 ### 1.1 Role-Based Access Control (RBAC) & User Hierarchy
-The system establishes six discrete, ranked hierarchical roles, each equipped with dedicated login credentials, scoped views, operational queues, and permission boundaries:
+The system enforces six discrete, ranked hierarchical roles, each equipped with dedicated login credentials, scoped views, operational queues, and permission boundaries:
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -46,16 +46,16 @@ The system establishes six discrete, ranked hierarchical roles, each equipped wi
 ```
 
 1. **Ground Staff (Field Users):**
-   - Self-service portal for mobile and desktop.
+   - Self-service portal for mobile and desktop with customizable user profile photo / avatar.
    - Raise requests for long-distance travel (Flight/Train/Bus), local cabs, and hotel stays.
    - Tag colleagues for group travel or shared cabs/rooms.
    - Save drafts; edit requests freely while pending; submit formal asks to cancel or extend.
    - Review vendor-proposed hotel options and choose preferred stay.
-   - Select room-sharing with colleagues of the exact same gender.
-   - Perform manual hotel check-in and check-out with automated timestamps, GPS coordinates, and folio bill uploads.
-   - Upload start-of-day and end-of-day cab odometer photos with auto-captured timestamps, GPS, and reverse-geocoded location names via camera capture or file upload.
+   - Select room-sharing with colleagues of the exact same gender (configurable during pending and approved stages).
+   - Perform manual hotel check-in and check-out with multi-stage high-accuracy GPS, automated timestamps, and folio bill uploads.
+   - Upload start-of-day and end-of-day cab odometer photos with auto-captured timestamps, GPS coordinates, and reverse-geocoded location names via camera capture or file upload.
    - Submit itemized expense reimbursement claims for daily food (₹400/day for all cities), local transit/auto, tolls, parking, and miscellaneous field expenses with supporting bills and payout receiving bank/UPI details.
-   - Submit in-app bug and issue reports via the floating bug widget with screen metadata.
+   - Submit in-app bug and issue reports via the floating bug widget with automated browser and screen metadata.
    - View itineraries, download e-tickets/vouchers, and monitor reimbursement payment status.
 
 2. **Managers:**
@@ -71,7 +71,7 @@ The system establishes six discrete, ranked hierarchical roles, each equipped wi
 3. **Vendors:**
    - Dedicated portal for contracted commercial partners (Hotels, Cab fleet operators, Travel ticketing agents) with unique login credentials and password management.
    - Receive approved booking orders dispatched by Admin.
-   - **Hotel Sourcing:** Submit 2 to 5 available hotel options with street address, landmark, Google Maps link, room category, and nightly rate (with quick-select from the Saved Hotels Directory).
+   - **Hotel Sourcing & Direct Allotment:** Submit 2 to 5 available hotel options with street address, landmark, Google Maps link, room category, and nightly rate (with quick-select from the Saved Hotels Directory). Assigned vendors are authorized to confirm room pairings and allot rooms for their bookings.
    - **Flights / Trains / Buses:** Issue PNR, carrier, seat/berth allocations, and upload confirmed e-tickets.
    - **Cabs:** Assign car model (Sedan/SUV), vehicle registration number, driver name, and driver contact number.
    - **Vendor Invoicing Portal:** Query eligible un-invoiced trips (`/invoices/eligible`), compile and submit commercial invoices (`INV-YYYY-NNNN`) against completed trips for Finance verification and Super Admin approval.
@@ -82,20 +82,20 @@ The system establishes six discrete, ranked hierarchical roles, each equipped wi
    - Verify submitted tax invoices and receipts against company travel policy rate caps (Food: flat ₹400/day for all cities; unbilled auto max ₹150/day).
    - Actions: Approve in Full, Partial Approve with itemized deduction notes, Reject with reason, or Request Clarification.
    - Process disbursements and record payout mode (NEFT/RTGS/UPI), payment date, and transaction UTR reference number.
-   - **Vendor Invoice Verification:** Audit submitted vendor invoices against verified cab telemetry (actual KM traveled) and hotel folio bills, adding formal verification comments before escalating to Super Admin.
-   - Export financial ledgers to CSV / accounting systems.
+   - **Vendor Invoice Pre-Verification:** Audit submitted vendor invoices against verified cab telemetry (actual KM traveled) and hotel folio bills, adding formal verification comments before escalating to Super Admin.
+   - Monitor expense deduction savings and export financial ledgers to CSV / accounting systems.
 
 5. **Admin:**
    - Central Operations & Travel Desk.
    - **Mandatory Level-2 Approver:** Final operational sanction on manager-approved requests.
-   - Confirm or override hotel occupancy designations.
+   - Confirm or override hotel occupancy designations and allot rooms.
    - Dispatch approved booking requests to contracted Vendors.
    - Maintain the **Saved Hotels Directory** with standard rates, addresses, and amenities.
    - Configure **Tenant Settings** (telemetry checkout requirement, monthly missed photo limits, AI ticket extraction auto-fill).
-   - Direct booking fallback: Manual booking entry or automated ticket extraction via Gemini AI.
+   - Unified Booking Fulfillment: Execute bookings using multi-source auto-fill (Vendor Proposals, Saved Hotels Directory, Gemini AI Extraction, or Manual).
    - Master data management: Departments, system settings, city tier policies, and vendor profiles.
-   - Manage in-app bug reports and system operational health.
-   - Real-time operations dashboard, live field deployment map, and cost analytics.
+   - Manage in-app bug reports and inspect system operational health.
+   - Real-time operations dashboard, live field deployment map, operational turnaround metrics, and vendor spend analytics.
 
 6. **Super Admin:**
    - Executive governance and system security.
@@ -111,7 +111,12 @@ The system establishes six discrete, ranked hierarchical roles, each equipped wi
 - **Tab Isolation:** Browser tabs maintain independent session contexts, enabling administrators to test employee-facing workflows in parallel tabs without logging out.
 - **Account Lifecycles:** Account statuses include `ACTIVE`, `DEACTIVATED`, `LEFT` (recording exit date), and `DELETED` (soft-deleted with historical integrity preserved). Only `ACTIVE` accounts may authenticate.
 
-### 1.3 User Experience & Look and Feel
+### 1.3 User Experience, Avatars & Look and Feel
+- **Profile Photo / Avatar System:**
+  - Users across all roles can upload, replace, or remove their profile picture (`POST /auth/me/avatar`, `DELETE /auth/me/avatar`).
+  - Securely stored outside the web root under `avatars/{user_id}/{uuid}.ext` with MIME validation (`image/jpeg`, `image/png`, `image/webp`).
+  - Served via authenticated endpoint (`GET /users/{id}/avatar`) with Bearer token verification.
+  - Component `UserAvatar` displays the user's photograph with an automatic fallback to initials across the navigation bar, team lists, profile, and approvals.
 - **Theme Preferences:** Three-way native theme support: **Light**, **Dark**, and **System** default. Preferences are persisted in the database per user and synchronized across all desktop and mobile devices.
 - **Mobile-First Responsive Layout:** Full desktop layout rendered by default on tablets and large screens; mobile browsers automatically adapt with an optimized touch view and a persistent toggle to switch between mobile and full views.
 - **Localization:** DesignBoxed corporate branding throughout. Timestamps are formatted in Indian Standard Time (IST) using 12-hour AM/PM notation. Currency displays in Indian Rupees (INR, ₹).
@@ -306,7 +311,7 @@ Every booking request — Flight, Train, Bus, Cab, and Hotel — must complete a
     │           [Same-Gender Matches Found]   [No Matches Found]
     │                    │                           │
     │           [Employee selects Roommate    [System books individual
-    │             or lets Admin Allot]         room under double cap]
+    │             or lets Admin/Vendor Allot]  room under double cap]
     │                    │                           │
     └────────────────────┼───────────────────────────┘
                          ▼
@@ -317,7 +322,7 @@ Every booking request — Flight, Train, Bus, Cab, and Hotel — must complete a
 ```
 
 1. **Occupancy Evaluation:**
-   - Default is **Single Occupancy** (or employee profile occupancy entitlement).
+   - Default is **Single Occupancy** (or user profile entitlement).
    - Evaluated by the Manager (or confirmed by Admin) based on employee seniority, project requirements, or joint deployment.
    - System enforces city rate caps (Cat A: Single ₹1,500 / Double ₹2,000; Cat B: Single ₹1,000 / Double ₹1,500; Cat C: Single ₹750 / Double ₹1,200).
 2. **Saved Hotels Directory:**
@@ -327,13 +332,13 @@ Every booking request — Flight, Train, Bus, Cab, and Hotel — must complete a
 3. **Vendor Hotel Proposals:**
    - The assigned vendor submits **2 to 5 available hotel options** from their network.
    - Each option includes: Hotel Name, Full Street Address, Landmark / Locality, Google Maps URL, Room Category (Standard / Deluxe), Included Amenities (Wi-Fi, Breakfast, AC), and Quoted Nightly Rate.
-4. **Employee Selection:**
+4. **Employee Selection & Room Sharing Flexibility:**
    - The employee receives an in-app and email alert, reviews the proposed options, and selects the hotel best suited for their field assignments.
-5. **Exact Same-Gender Room Sharing Engine:**
+   - Room-sharing preferences can be selected during the `PENDING` or `APPROVED` stage, locking upon booking confirmation.
+5. **Exact Same-Gender Room Sharing Engine & Vendor Room Allotment:**
    - If Double Occupancy is active, the system checks for existing active bookings or approved requests in that **exact same hotel** for the **overlapping nights**.
    - **Strict Safety Constraint:** Only colleagues of the **exact same gender** (`MALE` with `MALE`, `FEMALE` with `FEMALE`) are displayed. Cross-gender room sharing is strictly prevented.
-   - The employee selects their roommate, opts for an individual room (if eligible under policy), or requests Admin allotment.
-   - Once confirmed, the vendor is instructed to issue a double-sharing booking voucher.
+   - Room Allotment Authority: **Both Operations Admins and the Assigned Vendor** (`actor.role is Role.VENDOR and actor.vendor_id == row.assigned_vendor_id`) possess permission to allot rooms and pair same-gender colleagues.
 
 ---
 
@@ -351,8 +356,9 @@ To ensure billing integrity on whole-day cab hires where vehicles remain with em
                                ▼
                       [Start Trip Action]
                1. Take Photo of Odometer (Live Camera / Upload)
-               2. Auto-capture GPS, IST Timestamp & Reverse-Geocoded Location
-               3. Enter Starting Odometer Reading (KM)
+               2. High-Accuracy GPS Fix (with multi-stage network fallback)
+               3. Auto-capture IST Timestamp & Reverse-Geocoded Location
+               4. Enter Starting Odometer Reading (KM)
                                │
                                ▼
                      [Field Duty Throughout Day]
@@ -363,8 +369,9 @@ To ensure billing integrity on whole-day cab hires where vehicles remain with em
                                ▼
                        [End Trip Action]
                1. Take Photo of Final Odometer (Live Camera / Upload)
-               2. Auto-capture GPS, IST Timestamp & Reverse-Geocoded Location
-               3. Enter Ending Odometer Reading (KM)
+               2. High-Accuracy GPS Fix (with multi-stage network fallback)
+               3. Auto-capture IST Timestamp & Reverse-Geocoded Location
+               4. Enter Ending Odometer Reading (KM)
                                │
                                ▼
                    [Automated Calculation]
@@ -376,12 +383,12 @@ To ensure billing integrity on whole-day cab hires where vehicles remain with em
               [Telemetry Stored for Vendor Billing Audit]
 ```
 
-- **Odometer Capture:** At the morning start, the employee snaps an odometer photo (via live camera or file preview), enters numeric KM, and the system records the non-editable server timestamp (IST), GPS coordinates, and reverse-geocoded location name.
+- **Odometer Capture:** At the morning start, the employee snaps an odometer photo (via live camera stream or file preview), enters numeric KM, and the system records the non-editable server timestamp (IST), GPS coordinates, and reverse-geocoded location name.
 - **Evening Conclude:** At the end of the day upon returning to the hotel, the employee snaps the ending odometer photo and enters final KM.
 - **Automated Verification:** The system computes $\text{Total Distance} = \text{End KM} - \text{Start KM}$ and journey duration. Photos, location names, and computed distances are displayed side-by-side on the Admin and Finance reconciliation screens to audit against vendor invoices.
 
 ### 8.2 Manual Hotel Check-In / Check-Out Verification
-- **Manual Check-In:** Upon arrival at the hotel, the employee clicks **Check-In**. The system records arrival timestamp (IST), GPS coordinates, and location name. The employee enters their assigned room number.
+- **Manual Check-In:** Upon arrival at the hotel, the employee clicks **Check-In**. The system records arrival timestamp (IST), high-accuracy GPS coordinates, and reverse-geocoded location. The employee enters their assigned room number.
 - **Manual Check-Out:** On departure, the employee clicks **Check-Out**, auto-capturing departure time and GPS coordinates. The employee uploads a photo/PDF of the **Final Hotel Folio / Bill** (confirming company entity name and employee name).
 - **Post-Stay Reimbursement Prompt:** Completing check-out automatically prompts the employee: *"Would you like to file a Reimbursement claim for food or local travel during this stay?"*
 
@@ -390,6 +397,10 @@ To ensure billing integrity on whole-day cab hires where vehicles remain with em
 - **Automated Booking Lock:** If an employee has unclosed trips or exceeds the monthly missed checkout/odometer photo threshold, the system blocks them from booking subsequent trips.
 - **Manager / Admin Regularization:** A manager or operations admin can force-close an unclosed trip or unlock an employee with an audited reason (e.g., dead battery, technical glitch, urgent departure).
 - **Telemetry Status Badges:** Requests display real-time status badges for `hotel_verification_status` and `cab_telemetry_status` (`PENDING_CHECKIN`, `CHECKED_IN`, `COMPLETED`, `IN_PROGRESS`, `SUBMITTED`, `VERIFIED`, `REGULARIZED`).
+
+### 8.4 GPS Reliability & Safe External Map Navigation
+- **Multi-Stage Geolocation (`getCurrentGps`):** Attempts high-accuracy satellite GPS fix first (up to 10 seconds), cleanly falling back to network/cell coordinates so mobile field check-ins never silently fail.
+- **Safe External Navigation (`safeExternalUrl`):** Map links (Google Maps, shortened links) open externally and securely without resolving as relative internal application routes.
 
 ---
 
@@ -456,13 +467,13 @@ The company directly books and pays for intercity travel and hotels via vendors.
   - Date, Category, Vendor/Merchant Name, Bill Number, Claimed Amount, Receipt attachment.
 - **Two-Tier Audit:**
   - **Manager Endorsement:** Line manager verifies official field duty context and endorses claim (`manager_endorsed = True`, `manager_notes`, `manager_reviewed_at`).
-  - **Finance Audit:** Finance Officer audits receipts against daily policy ceilings (flat ₹400/day for food), calculates approved/deducted amounts, and enters deduction notes.
+  - **Finance Audit & Policy Savings:** Finance Officer audits receipts against daily policy ceilings (flat ₹400/day for food), enters approved amounts, and records deduction notes. System tracks cumulative savings achieved through policy deductions (`deducted_savings`).
 - **Disbursement & Settlement:** Finance records payment date, payment mode (NEFT/RTGS/UPI), and **Bank Transaction UTR Number**, updating status to `SETTLED`.
 - **CSV Import/Export:** Full spreadsheet export and bulk import capability matching operational reconciliation needs.
 
 ---
 
-## 10. Fulfillment & Ticketing (Admins & Vendors)
+## 10. Fulfillment, Unified Booking Modal & Ticketing
 
 ### 10.1 Operations Action Queue
 - Central dashboard categorized by status tabs: **Awaiting Decision**, **Partially Approved**, **Approved**, **Ready for Vendor**, **Booked**, **Rejected**, **Cancelled**, and **Expired**.
@@ -472,11 +483,13 @@ The company directly books and pays for intercity travel and hotels via vendors.
 - Dedicated queues for **Asks to Cancel** and **Cab Extensions**.
 - Full CSV export of any queue.
 
-### 10.2 Vendor Portal Fulfillment
-- Contracted vendors log in to their dedicated portal to access orders dispatched to them.
-- **Hotel Vendors:** Enter available hotel choices (or select from the Saved Hotels Directory) with addresses, room types, nightly rates, and amenities. Upon employee selection, upload final booking voucher.
-- **Cab Vendors:** Input vehicle model, registration number, driver name, and driver contact number.
-- **Travel Ticketing Agents:** Enter PNR, carrier, departure/arrival times, seat numbers, and upload official e-tickets.
+### 10.2 Unified Multi-Source Booking Modal (`BookingModal`)
+When an administrator or assigned vendor fulfills a booking, the unified booking interface enables one-click auto-fill from multiple sources:
+1. **Vendor Hotel Proposals:** Select and populate directly from proposed options with verified room rates and amenities.
+2. **Saved Partner Hotels Directory:** Instant auto-fill from the organization's contracted hotel directory.
+3. **AI Ticket Extraction:** Auto-populate PNR, carrier, schedules, and hotels from uploaded PDFs/vouchers via Google Gemini AI.
+4. **Manual Custom Input:** Fallback for ad-hoc corporate bookings.
+- **Interactive Co-Stay Pairing:** In-modal room-sharing discovery and pairing of matching same-gender colleagues with automated cost forecasting ($nightly\_rate \times nights$).
 
 ### 10.3 Direct Admin Booking Fallback & Gemini AI Extraction
 - For bookings handled directly by the internal travel desk rather than external vendors:
@@ -530,6 +543,7 @@ The company directly books and pays for intercity travel and hotels via vendors.
 ## 12. Employee Management & Profiles
 
 - **Team Directory:** Complete employee directory with CSV import and export. Fields: Full Name, Work Email, Mobile Number, Role, Designation, Department, Reports-To Manager, Base State and City, Gender (`MALE` / `FEMALE`), Hotel Occupancy Entitlement (`SINGLE` / `DOUBLE`), Employee Code, and Account Status.
+- **Profile Photo / Avatar Management:** User photograph displayed on team rosters, profile, and navigation with initials fallback.
 - **Mobile Number Validation:** Standard 10-digit Indian mobile format (starting with 6, 7, 8, or 9), unique across all employee accounts.
 - **Identity Documents & PII Protection:**
   - Aadhaar, PAN, Passport, and Driver's Licenses are stored with numbers **encrypted at rest (Fernet AES-256)**.
@@ -573,11 +587,18 @@ To facilitate continuous field operations support and rapid troubleshooting:
 
 ---
 
-## 14. Dashboard, Analytics & Reporting
+## 14. Dashboard, Operational Analytics & Velocity Metrics
 
 - **Live Operations Dashboard:** Real-time headcount of field staff deployed across states and campaigns, pending decision bottlenecks, active trips, and critical system alerts.
 - **Departmental Analytics:** Trips, personnel, hotel nights, pending requests, and booked spend broken down by department.
-- **Cost Analytics:** Financial expenditures filterable by campaign, department, location, and date range across Travel, Cabs, Hotels, and Employee Reimbursements.
+- **Vendor Spend Analytics (`by_vendor`):** Comprehensive breakdown of financial expenditures, total trips, and traveler headcounts per vendor.
+- **Reimbursement Financial Summary (`ExpenseSummary`):** Total claims filed, pending queue, settled count, claimed amount, approved amount, settled payout, and **deducted savings** achieved through policy limit enforcement.
+- **Operational Velocity Metrics (`OperationalMetrics`):**
+  - Average manager approval turnaround time (`avg_manager_hours`).
+  - Average travel desk booking turnaround time (`avg_booking_hours`).
+  - Average booking lead time prior to departure (`avg_lead_days`).
+  - Total hotel nights utilized and average nightly rate (`avg_hotel_nightly_rate`).
+  - Cumulative cab distance logged via verified telemetry (`total_cab_km`).
 - **Telemetry Reconciliation Reports:** Comparison reports cross-referencing cab meter actual kilometers against vendor billed kilometers to identify excess billing or unapproved detours.
 - **Comprehensive Travel Logs:** Complete historical log of all logistical movements, searchable, filterable, and exportable to CSV.
 

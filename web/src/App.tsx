@@ -32,6 +32,7 @@ const ADMINS_AND_MANAGERS: Role[] = [...ADMIN_ROLES, 'MANAGER'];
 const ADMINS_AND_FINANCE: Role[] = [...ADMIN_ROLES, 'FINANCE'];
 const ADMINS_AND_VENDORS: Role[] = [...ADMIN_ROLES, 'VENDOR'];
 const INVOICE_ROLES: Role[] = [...ADMIN_ROLES, 'FINANCE', 'VENDOR'];
+const NON_VENDOR_ROLES: Role[] = [...ADMIN_ROLES, 'MANAGER', 'FINANCE', 'GROUND_STAFF'];
 
 function RequireAuth({ roles, children }: { roles?: Role[]; children: ReactNode }) {
   const location = useLocation();
@@ -85,8 +86,22 @@ export default function App() {
           }
         >
           <Route index element={<DashboardPage />} />
-          <Route path="requests" element={<RequestsPage />} />
-          <Route path="expenses" element={<ExpensesPage />} />
+          <Route
+            path="requests"
+            element={
+              <RequireAuth roles={NON_VENDOR_ROLES}>
+                <RequestsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="expenses"
+            element={
+              <RequireAuth roles={NON_VENDOR_ROLES}>
+                <ExpensesPage />
+              </RequireAuth>
+            }
+          />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route
@@ -158,6 +173,14 @@ export default function App() {
             element={
               <RequireAuth roles={ADMIN_ROLES}>
                 <VendorsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="saved-hotels"
+            element={
+              <RequireAuth roles={ADMINS_AND_VENDORS}>
+                <VendorsPage initialTab="hotels" />
               </RequireAuth>
             }
           />

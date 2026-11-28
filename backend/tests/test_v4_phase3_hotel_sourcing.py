@@ -463,3 +463,175 @@ def test_same_hotel_matches_prioritized_at_top(client, env, db):
     match_male2 = next(m for m in matches if m["user_id"] == env["male2"].id)
     assert match_male2["same_hotel"] is True
     assert match_male2["hotel_name"] == "Hotel Marine Plaza"
+
+
+def test_vendor_and_employee_room_sharing_across_hotel_proposal_stage(client, env):
+    """Assigned vendor sees same-gender colleagues & can allot rooms; employee can choose room sharing during proposals and vendor can add more proposals after selection."""
+    req1 = create_hotel_request(client, env["male1"], env["project_id"], city="Mumbai", days_ahead=7, occupancy="DOUBLE")
+    req2 = create_hotel_request(client, env["male2"], env["project_id"], city="Mumbai", days_ahead=7, occupancy="DOUBLE")
+    create_hotel_request(client, env["female1"], env["project_id"], city="Mumbai", days_ahead=7, occupancy="DOUBLE")
+
+    t1 = req1["travellers"][0]["id"]
+    # Admin approves req1 and assigns vendor
+    r_dec = client.post(
+        f"/requests/{req1['id']}/decide",
+        headers=auth_header(env["admin"]),
+        json={"decisions": [{"traveller_id": t1, "to_status": "APPROVED", "reason": "Go ahead", "notify_employee": False}]},
+    )
+    assert r_dec.status_code == 200, r_dec.text
+    r_assign = client.post(
+        f"/requests/{req1['id']}/assign-vendor",
+        headers=auth_header(env["admin"]),
+        json={"vendor_id": env["vendor_id"]},
+    )
+    assert r_assign.status_code == 200
+
+    # Vendor sees same-gender match (male2 only, never female1)
+    r_vendor_view = client.get(f"/requests/{req1['id']}", headers=auth_header(env["vendor_user"]))
+    assert r_vendor_view.status_code == 200
+    v_matches = r_vendor_view.json()["travellers"][0]["room_matches"]
+    assert [m["user_id"] for m in v_matches] == [env["male2"].id]
+
+    # Vendor submits initial proposal & employee selects it
+    p_res = client.post(
+        f"/requests/{req1['id']}/hotel-proposals",
+        headers=auth_header(env["vendor_user"]),
+        json={"options": [{"hotel_name": "Hotel Marine Plaza", "address": "Marine Drive", "nightly_rate": 1800.00}]},
+    )
+    assert p_res.status_code == 201
+    prop_id = p_res.json()[0]["id"]
+    sel = client.post(f"/requests/{req1['id']}/hotel-proposals/{prop_id}/select", headers=auth_header(env["male1"]))
+    assert sel.status_code == 200
+
+    # Vendor can STILL add more hotel proposals after employee selected
+    more = client.post(
+        f"/requests/{req1['id']}/hotel-proposals",
+        headers=auth_header(env["vendor_user"]),
+        json={"options": [{"hotel_name": "Residency Fort", "address": "Fort, Mumbai", "nightly_rate": 1950.00}]},
+    )
+    assert more.status_code == 201
+
+    # Employee can still request room share with same-gender colleague during proposal/approved stage
+    r_share = client.post(
+        f"/requests/{req1['id']}/room-sharing",
+        headers=auth_header(env["male1"]),
+        json={"traveller_id": t1, "choice": "SHARE_EXISTING", "share_with_user_id": env["male2"].id},
+    )
+    assert r_share.status_code == 200, r_share.text
+    assert r_share.json()["travellers"][0]["share_with_user_id"] == env["male2"].id
+
+    # Cross-gender share still strictly blocked
+    r_cross = client.post(
+        f"/requests/{req1['id']}/room-sharing",
+        headers=auth_header(env["male1"]),
+        json={"traveller_id": t1, "choice": "SHARE_EXISTING", "share_with_user_id": env["female1"].id},
+    )
+    assert r_cross.status_code == 400
+
+    # Assigned vendor can confirm/allot double sharing room
+    r_allot = client.post(
+        f"/requests/{req1['id']}/travellers/{t1}/room",
+        headers=auth_header(env["vendor_user"]),
+        json={"share_with_user_id": env["male2"].id},
+    )
+    assert r_allot.status_code == 200, r_allot.text
+    assert r_allot.json()["travellers"][0]["share_confirmed"] is True
+
+
+def test_multiple_colleagues_hotel_details_and_partner_booking_snapshot(client, db, env):
+    """Multiple same-gender colleagues in one city across different hotels expose hotel names to employee/admin/vendor, and booked partner details populate for admin/vendor auto-fill even after confirmation."""
+    male3 = User(
+        tenant_id=TENANT,
+        email="vikram.das@designboxed.com",
+        full_name="Vikram Das",
+        role=Role.GROUND_STAFF,
+        gender=Gender.MALE,
+        hotel_occupancy_entitlement=HotelOccupancy.DOUBLE,
+        password_hash="x",
+    )
+    db.add(male3)
+    db.commit()
+    male3_ref = Ref(male3.id, male3.role, male3.email, male3.full_name, male3.gender)
+
+    req1 = create_hotel_request(client, env["male1"], env["project_id"], city="Pune", days_ahead=12, occupancy="DOUBLE")
+    req2 = create_hotel_request(client, env["male2"], env["project_id"], city="Pune", days_ahead=12, occupancy="DOUBLE")
+    req3 = create_hotel_request(client, male3_ref, env["project_id"], city="Pune", days_ahead=12, occupancy="DOUBLE")
+
+    t1 = req1["travellers"][0]["id"]
+    t2 = req2["travellers"][0]["id"]
+    for rid, tid in ((req1["id"], t1), (req2["id"], t2)):
+        assert client.post(
+            f"/requests/{rid}/decide",
+            headers=auth_header(env["admin"]),
+            json={"decisions": [{"traveller_id": tid, "to_status": "APPROVED", "reason": "Approved", "notify_employee": False}]},
+        ).status_code == 200
+        assert client.post(
+            f"/requests/{rid}/assign-vendor",
+            headers=auth_header(env["admin"]),
+            json={"vendor_id": env["vendor_id"]},
+        ).status_code == 200
+
+    # Book male2 into a custom hotel with Google Maps URL
+    r_book = client.post(
+        f"/requests/{req2['id']}/book",
+        headers=auth_header(env["vendor_user"]),
+        json={
+            "traveller_ids": [t2],
+            "booking_reference": "PUNE-9988",
+            "note": "Booked Room 204",
+            "booking_details": {
+                "hotel_name": "JW Marriott Pune",
+                "hotel_address": "Senapati Bapat Road, Pune",
+                "google_maps_url": "https://maps.google.com/?q=JW+Marriott+Pune",
+                "notes": "Twin bed",
+            },
+            "vendor_id": env["vendor_id"],
+            "notify": False,
+        },
+    )
+    assert r_book.status_code == 200, r_book.text
+
+    # Assign req3 vendor & submit proposal without selecting it
+    t3 = req3["travellers"][0]["id"]
+    assert client.post(
+        f"/requests/{req3['id']}/decide",
+        headers=auth_header(env["admin"]),
+        json={"decisions": [{"traveller_id": t3, "to_status": "APPROVED", "reason": "Approved", "notify_employee": False}]},
+    ).status_code == 200
+    assert client.post(
+        f"/requests/{req3['id']}/assign-vendor",
+        headers=auth_header(env["admin"]),
+        json={"vendor_id": env["vendor_id"]},
+    ).status_code == 200
+    assert client.post(
+        f"/requests/{req3['id']}/hotel-proposals",
+        headers=auth_header(env["vendor_user"]),
+        json={"options": [{"hotel_name": "Lemon Tree Viman Nagar", "address": "Viman Nagar", "nightly_rate": 1750.00}]},
+    ).status_code == 201
+
+    # Vendor/Admin confirm room share between male1 and male2
+    r_allot = client.post(
+        f"/requests/{req1['id']}/travellers/{t1}/room",
+        headers=auth_header(env["vendor_user"]),
+        json={"share_with_user_id": env["male2"].id},
+    )
+    assert r_allot.status_code == 200, r_allot.text
+
+    # Vendor reading req1 STILL sees both male2 (with booked hotel & ref for auto-fill) and male3 (with proposed hotel)
+    v_data = client.get(f"/requests/{req1['id']}", headers=auth_header(env["vendor_user"])).json()
+    v_matches = {m["user_id"]: m for m in v_data["travellers"][0]["room_matches"]}
+    assert set(v_matches.keys()) == {env["male2"].id, male3_ref.id}
+    assert v_matches[env["male2"].id]["hotel_name"] == "JW Marriott Pune"
+    assert v_matches[env["male2"].id]["hotel_source"] == "BOOKED"
+    assert v_matches[env["male2"].id]["booking_reference"] == "PUNE-9988"
+    assert v_matches[env["male2"].id]["google_maps_url"] == "https://maps.google.com/?q=JW+Marriott+Pune"
+    assert v_matches[male3_ref.id]["proposed_hotels"] == ["Lemon Tree Viman Nagar"]
+
+    # Employee reading req1 sees both colleagues + hotel names, WITHOUT partner's booking_reference
+    e_data = client.get(f"/requests/{req1['id']}", headers=auth_header(env["male1"])).json()
+    e_matches = {m["user_id"]: m for m in e_data["costay_matches"]}
+    assert set(e_matches.keys()) == {env["male2"].id, male3_ref.id}
+    assert e_matches[env["male2"].id]["hotel_name"] == "JW Marriott Pune"
+    assert e_matches[env["male2"].id]["booking_reference"] is None
+    assert e_matches[male3_ref.id]["proposed_hotels"] == ["Lemon Tree Viman Nagar"]
+

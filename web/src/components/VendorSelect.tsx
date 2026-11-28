@@ -11,8 +11,8 @@ export function sharedVendor(rows: RequestTraveller[]): number | '' {
   return ids.size === 1 && only != null ? only : '';
 }
 
-export function useVendors() {
-  return useQuery({ queryKey: ['vendors'], queryFn: () => fetchVendors() });
+export function useVendors(enabled = true) {
+  return useQuery({ queryKey: ['vendors'], queryFn: () => fetchVendors(), enabled });
 }
 
 /**

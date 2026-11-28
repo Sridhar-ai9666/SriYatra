@@ -230,6 +230,8 @@ class UserRead(BaseModel):
     #: rather than pretending the account is ready.
     has_password: bool
     is_locked: bool
+    has_avatar: bool = False
+    avatar_updated_at: UTCInstant | None = None
 
 
 class UserListResponse(BaseModel):

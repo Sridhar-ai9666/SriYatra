@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -49,7 +49,7 @@ from app.schemas.auth import (
     TokenPreview,
     UserProfile,
 )
-from app.services import accounts, audit
+from app.services import accounts, audit, storage
 from app.services import email as email_service
 
 logger = logging.getLogger(__name__)
@@ -311,6 +311,65 @@ def update_my_profile(
         )
     db.commit()
     db.refresh(user)
+    return UserProfile.model_validate(user)
+
+
+@router.post("/me/avatar", response_model=UserProfile)
+async def upload_my_avatar(
+    file: UploadFile = File(...),
+    *,
+    user: CurrentUser,
+    request: Request,
+    db: DbSession,
+) -> UserProfile:
+    """Upload or replace the signed-in user's profile picture (camera or file upload)."""
+    data = await file.read()
+    ext = storage.validate_image(file, data, max_mb=5)
+    old_path = user.avatar_path
+    new_path = storage.save_in("avatars", user.id, data, ext, content_type=file.content_type)
+    user.avatar_path = new_path
+    user.avatar_updated_at = naive_utcnow()
+    audit.record(
+        db,
+        action=AuditAction.UPDATE,
+        entity_type="user",
+        entity_id=user.id,
+        summary=f"{user.full_name} {'changed' if old_path else 'uploaded'} their profile photo",
+        tenant_id=user.tenant_id,
+        actor=user,
+        request=request,
+    )
+    db.commit()
+    db.refresh(user)
+    if old_path and old_path != new_path:
+        storage.delete(old_path)
+    return UserProfile.model_validate(user)
+
+
+@router.delete("/me/avatar", response_model=UserProfile)
+def remove_my_avatar(
+    user: CurrentUser,
+    request: Request,
+    db: DbSession,
+) -> UserProfile:
+    """Remove the signed-in user's profile picture."""
+    old_path = user.avatar_path
+    if old_path:
+        user.avatar_path = None
+        user.avatar_updated_at = naive_utcnow()
+        audit.record(
+            db,
+            action=AuditAction.UPDATE,
+            entity_type="user",
+            entity_id=user.id,
+            summary=f"{user.full_name} removed their profile photo",
+            tenant_id=user.tenant_id,
+            actor=user,
+            request=request,
+        )
+        db.commit()
+        db.refresh(user)
+        storage.delete(old_path)
     return UserProfile.model_validate(user)
 
 

@@ -119,13 +119,18 @@ const gstinProblem = (gstin: string) => {
     : 'A GSTIN is 15 letters and digits, e.g. 36AABCD1234E1Z5.';
 };
 
-export default function VendorsPage() {
+export default function VendorsPage({ initialTab }: { initialTab?: 'vendors' | 'hotels' | 'policy' } = {}) {
   const queryClient = useQueryClient();
-  const role = useAuth((s) => s.user?.role);
+  const user = useAuth((s) => s.user);
+  const role = user?.role;
+  const isVendor = role === 'VENDOR';
   const canEdit = isInvoiceEditor(role);
-  const vendors = useVendors();
+  const canManageHotels = canEdit || isVendor;
+  const vendors = useVendors(!isVendor);
 
-  const [activeTab, setActiveTab] = useState<'vendors' | 'hotels' | 'policy'>('vendors');
+  const [activeTab, setActiveTab] = useState<'vendors' | 'hotels' | 'policy'>(
+    initialTab ?? (isVendor ? 'hotels' : 'vendors'),
+  );
   const [editing, setEditing] = useState<Vendor | 'new' | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [switching, setSwitching] = useState<Vendor | null>(null);
@@ -286,10 +291,14 @@ export default function VendorsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Vendors & Stays Directory"
-        description="Manage contracted travel operators, vendor portal logins, saved hotel catalog, and active trip regularization rules."
+        title={isVendor ? 'Saved Hotels Directory' : 'Vendors & Stays Directory'}
+        description={
+          isVendor
+            ? 'Save your frequently used hotels so proposing rooms or marking bookings auto-fills all hotel details.'
+            : 'Manage contracted travel operators, vendor portal logins, saved hotel catalog, and active trip regularization rules.'
+        }
         actions={
-          canEdit && (
+          (activeTab === 'hotels' ? canManageHotels : canEdit) && (
             <div className="flex items-center gap-2">
               {activeTab === 'hotels' ? (
                 <Button
@@ -325,32 +334,34 @@ export default function VendorsPage() {
       />
 
       {/* Tabs navigation */}
-      <div className="flex flex-wrap gap-1 border-b border-border text-sm font-medium">
-        <button
-          type="button"
-          onClick={() => setActiveTab('vendors')}
-          className={tabButtonClass(activeTab === 'vendors', 'underline')}
-        >
-          <Store size={15} />
-          Vendors & Portal Logins ({all.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('hotels')}
-          className={tabButtonClass(activeTab === 'hotels', 'underline')}
-        >
-          <Building2 size={15} />
-          Hotel Directory ({savedHotels.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('policy')}
-          className={tabButtonClass(activeTab === 'policy', 'underline')}
-        >
-          <ShieldCheck size={15} />
-          Settings &amp; Governance
-        </button>
-      </div>
+      {!isVendor && (
+        <div className="flex flex-wrap gap-1 border-b border-border text-sm font-medium">
+          <button
+            type="button"
+            onClick={() => setActiveTab('vendors')}
+            className={tabButtonClass(activeTab === 'vendors', 'underline')}
+          >
+            <Store size={15} />
+            Vendors & Portal Logins ({all.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('hotels')}
+            className={tabButtonClass(activeTab === 'hotels', 'underline')}
+          >
+            <Building2 size={15} />
+            Hotel Directory ({savedHotels.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('policy')}
+            className={tabButtonClass(activeTab === 'policy', 'underline')}
+          >
+            <ShieldCheck size={15} />
+            Settings &amp; Governance
+          </button>
+        </div>
+      )}
 
       {/* TAB 1: Vendors & Portal Logins */}
       {activeTab === 'vendors' && (
@@ -532,7 +543,7 @@ export default function VendorsPage() {
               title="No saved hotels found"
               description="Add frequently used hotels to the directory for quick auto-fill when raising options."
               action={
-                canEdit && (
+                canManageHotels && (
                   <Button
                     onClick={() => {
                       setHotelDraft({
@@ -566,7 +577,7 @@ export default function VendorsPage() {
                     <th className="hidden px-4 py-2.5 font-medium md:table-cell">Category & Rate</th>
                     <th className="hidden px-4 py-2.5 font-medium lg:table-cell">Amenities & Notes</th>
                     <th className="hidden px-4 py-2.5 font-medium sm:table-cell">Vendor / Source</th>
-                    {canEdit && <th className="px-4 py-2.5 sm:px-5 text-right font-medium">Actions</th>}
+                    {canManageHotels && <th className="px-4 py-2.5 sm:px-5 text-right font-medium">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className={cn('divide-y divide-border', ZEBRA_ROWS)}>
@@ -621,18 +632,45 @@ export default function VendorsPage() {
                           {hotel.vendor_name || 'Organization Directory'}
                         </Badge>
                       </td>
-                      {canEdit && (
+                      {canManageHotels && (
                         <td className="px-4 py-3 align-top sm:px-5">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="text-text-subtle hover:text-danger"
-                              onClick={() => deleteHotelMutation.mutate(hotel.id)}
-                            >
-                              <Trash2 size={13} />
-                            </Button>
-                          </div>
+                          {(canEdit || (isVendor && hotel.vendor_id === user?.vendor_id)) && (
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Edit hotel"
+                                onClick={() => {
+                                  setHotelDraft({
+                                    hotel_name: hotel.hotel_name,
+                                    city: hotel.city,
+                                    state: hotel.state || '',
+                                    address: hotel.address,
+                                    landmark: hotel.landmark || '',
+                                    google_maps_url: hotel.google_maps_url || '',
+                                    room_category: hotel.room_category || 'Standard',
+                                    nightly_rate: Number(hotel.nightly_rate) || 0,
+                                    contact_phone: hotel.contact_phone || '',
+                                    amenities: hotel.amenities || [],
+                                    vendor_notes: hotel.vendor_notes || '',
+                                    vendor_id: hotel.vendor_id ?? null,
+                                  });
+                                  setEditingHotel(hotel);
+                                }}
+                              >
+                                <Pencil size={13} />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Delete hotel"
+                                className="text-text-subtle hover:text-danger"
+                                onClick={() => deleteHotelMutation.mutate(hotel.id)}
+                              >
+                                <Trash2 size={13} />
+                              </Button>
+                            </div>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -941,8 +979,8 @@ export default function VendorsPage() {
       <Modal
         open={editingHotel !== null}
         onClose={() => setEditingHotel(null)}
-        title="Add Hotel to Directory"
-        description="Saved hotels appear in the auto-fill selector when creating hotel stay proposals."
+        title={editingHotel && editingHotel !== 'new' ? 'Edit Saved Hotel' : 'Add Hotel to Directory'}
+        description="Saved hotels auto-fill when typing or selecting a hotel name on proposals and bookings."
         footer={
           <>
             <Button variant="secondary" onClick={() => setEditingHotel(null)}>
@@ -1027,20 +1065,22 @@ export default function VendorsPage() {
                 placeholder="+91 40 4423 0000"
               />
             </Field>
-            <Field label="Vendor / Operator" htmlFor="h-vendor">
-              <Select
-                id="h-vendor"
-                value={hotelDraft.vendor_id ?? ''}
-                onChange={(e) => setHotelDraft({ ...hotelDraft, vendor_id: e.target.value ? Number(e.target.value) : null })}
-              >
-                <option value="">Organization General</option>
-                {all.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            {!isVendor && (
+              <Field label="Vendor / Operator" htmlFor="h-vendor">
+                <Select
+                  id="h-vendor"
+                  value={hotelDraft.vendor_id ?? ''}
+                  onChange={(e) => setHotelDraft({ ...hotelDraft, vendor_id: e.target.value ? Number(e.target.value) : null })}
+                >
+                  <option value="">Organization General</option>
+                  {all.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
             <Field label="Notes / Inclusions" htmlFor="h-notes" className="sm:col-span-2">
               <Input
                 id="h-notes"

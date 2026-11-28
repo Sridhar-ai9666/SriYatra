@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  Building2,
   CalendarPlus,
+  CheckCircle2,
   Eye,
   FileText,
   IndianRupee,
@@ -9,6 +11,7 @@ import {
   Mail,
   Ticket as TicketIcon,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -39,7 +42,9 @@ import {
   bookTravellers,
   errorMessage,
   fetchCombinedTickets,
+  fetchHotelProposals,
   fetchRequest,
+  fetchSavedHotels,
   fetchTelemetrySettings,
   fetchTicketFile,
   fetchTickets,
@@ -47,10 +52,10 @@ import {
   type BookingBody,
 } from '@/lib/api';
 import { openFileTab, showFile } from '@/lib/files';
-import { cabAsked, campaignLabel, itinerary } from '@/lib/requests';
+import { cabAsked, campaignLabel, daysBetween, itinerary } from '@/lib/requests';
 import { cn } from '@/lib/utils';
 import { TICKET_FIELD_LABELS } from '@/types';
-import type { CabType, CombinedTickets, RequestTraveller, Ticket, TravelRequest } from '@/types';
+import type { CabType, CombinedTickets, CoStayMatch, HotelProposal, RequestTraveller, SavedHotel, Ticket, TravelRequest } from '@/types';
 
 /**
  * Booking, in one window: who, the car or the ticket, every file, what it cost
@@ -177,7 +182,9 @@ export function BookingModal({
   const [booking, setBooking] = useState<BookingDraft>(() =>
     traveller.booking_details ? draftOfDetails(traveller.booking_details) : EMPTY_BOOKING,
   );
-  const [filled, setFilled] = useState<'ticket' | 'before' | null>(null);
+  const [filled, setFilled] = useState<'ticket' | 'before' | 'proposal' | 'partner' | null>(null);
+  const [selectedProposalId, setSelectedProposalId] = useState<number | null>(null);
+  const [customHotelMode, setCustomHotelMode] = useState(false);
   // The files to send: null until the uploaded ones are known, then the ids.
   const [fileIds, setFileIds] = useState<number[] | null>(null);
   const [cost, setCost] = useState('');
@@ -210,6 +217,108 @@ export function BookingModal({
     queryFn: fetchTelemetrySettings,
   });
   const aiAutofillEnabled = telemetrySettings?.ai_ticket_autofill_enabled ?? true;
+
+  const hotelProposalsQuery = useQuery<HotelProposal[]>({
+    queryKey: ['hotel-proposals', request.id],
+    queryFn: () => fetchHotelProposals(request.id),
+    enabled: isHotel,
+  });
+  const hotelProposals = hotelProposalsQuery.data ?? [];
+  const { data: savedHotels = [] } = useQuery<SavedHotel[]>({
+    queryKey: ['saved-hotels', request.hotel_city || ''],
+    queryFn: () => fetchSavedHotels({}),
+    enabled: isHotel,
+  });
+  const preferredProposal =
+    hotelProposals.find((p) => p.status === 'SELECTED' || p.status === 'CONFIRMED') ?? null;
+
+  const applyProposal = (prop: HotelProposal, opts?: { auto?: boolean }) => {
+    const auto = opts?.auto ?? false;
+    setCustomHotelMode(false);
+    const stayNights =
+      request.check_in && request.check_out
+        ? Math.max(1, daysBetween(request.check_in, request.check_out))
+        : 1;
+    const addr = [prop.address, prop.landmark].filter(Boolean).join(', ');
+    const notesParts = [
+      prop.room_category ? `Room: ${prop.room_category}` : null,
+      prop.amenities && prop.amenities.length > 0 ? `Amenities: ${prop.amenities.join(', ')}` : null,
+      prop.vendor_notes ? prop.vendor_notes : null,
+    ].filter(Boolean);
+    setBooking((now) => ({
+      ...now,
+      hotel_name: prop.hotel_name,
+      hotel_address: addr || now.hotel_address,
+      google_maps_url: prop.google_maps_url || (auto ? now.google_maps_url : ''),
+      notes: notesParts.join(' · ') || now.notes,
+    }));
+    if (!auto) {
+      mark('hotel_name', 'hotel_address', 'google_maps_url', 'notes');
+    }
+    if (prop.nightly_rate != null && (!auto || !edited.current.has('cost'))) {
+      setCost((Number(prop.nightly_rate) * stayNights).toFixed(2));
+      setCostFromFiles(false);
+      if (!auto) mark('cost');
+    }
+    setSelectedProposalId(prop.id);
+    setFilled('proposal');
+  };
+
+  const switchToCustomHotel = () => {
+    setCustomHotelMode(true);
+    setSelectedProposalId(null);
+    setFilled(null);
+    setBooking((now) => ({ ...now, hotel_name: '', hotel_address: '', google_maps_url: '', notes: '' }));
+    mark('hotel_name', 'hotel_address', 'google_maps_url', 'notes');
+  };
+
+  const liveTraveller = detail.data?.travellers.find((t) => t.id === traveller.id) ?? traveller;
+  const roomMatches = liveTraveller.room_matches ?? traveller.room_matches ?? [];
+  const sharePartnerMatch: CoStayMatch | null =
+    isHotel && liveTraveller.share_with_user_id
+      ? (roomMatches.find(
+          (m) =>
+            m.user_id === liveTraveller.share_with_user_id &&
+            Boolean(m.hotel_name || m.hotel_address || m.google_maps_url),
+        ) ?? null)
+      : null;
+
+  const applyPartnerHotel = (match: CoStayMatch, opts?: { auto?: boolean }) => {
+    const auto = opts?.auto ?? false;
+    setCustomHotelMode(false);
+    setSelectedProposalId(null);
+    setBooking((now) => ({
+      ...now,
+      hotel_name: match.hotel_name || now.hotel_name,
+      hotel_address: match.hotel_address || (auto ? now.hotel_address : ''),
+      google_maps_url: match.google_maps_url || (auto ? now.google_maps_url : ''),
+      notes: match.hotel_notes || (auto ? now.notes : ''),
+    }));
+    if (match.booking_reference && (!auto || !edited.current.has('reference'))) {
+      setReference(match.booking_reference);
+      if (!auto) mark('reference');
+    }
+    if (!auto) {
+      mark('hotel_name', 'hotel_address', 'google_maps_url', 'notes');
+    }
+    setFilled('partner');
+  };
+
+  useEffect(() => {
+    if (!isHotel || selectedProposalId !== null || customHotelMode || filled !== null) return;
+    if (edited.current.has('hotel_name') || booking.hotel_name.trim()) return;
+    if (
+      sharePartnerMatch &&
+      (sharePartnerMatch.hotel_source === 'BOOKED' ||
+        (sharePartnerMatch.hotel_source === 'SELECTED' && !preferredProposal))
+    ) {
+      applyPartnerHotel(sharePartnerMatch, { auto: true });
+      return;
+    }
+    if (preferredProposal) {
+      applyProposal(preferredProposal, { auto: true });
+    }
+  }, [isHotel, preferredProposal, sharePartnerMatch, selectedProposalId, customHotelMode, filled]);
 
   // The first time the uploaded files are known: send every one for the
   // people being booked.
@@ -709,18 +818,163 @@ export function BookingModal({
         </Field>
 
         {!isCab && (
-          <section className="space-y-2">
+          <section className="space-y-3">
+            {isHotel && sharePartnerMatch && (
+              <div className="rounded-lg border border-info/40 bg-info-soft p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-info">
+                      <Users size={13} />
+                      Shared room with {sharePartnerMatch.full_name}
+                    </p>
+                    <p className="mt-0.5 text-2xs text-text-muted">
+                      {sharePartnerMatch.hotel_name ?? 'Partner hotel'}
+                      {sharePartnerMatch.hotel_source === 'BOOKED'
+                        ? ` · Booked${sharePartnerMatch.booking_reference ? ` (Ref: ${sharePartnerMatch.booking_reference})` : ''}`
+                        : ' · Selected hotel'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={filled === 'partner' ? 'secondary' : 'primary'}
+                      className="h-7 px-2.5 text-2xs"
+                      onClick={() => applyPartnerHotel(sharePartnerMatch)}
+                    >
+                      {filled === 'partner'
+                        ? `Using ${sharePartnerMatch.full_name.split(' ')[0]}'s hotel`
+                        : `Auto-fill ${sharePartnerMatch.full_name.split(' ')[0]}'s hotel`}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-2xs"
+                      onClick={switchToCustomHotel}
+                    >
+                      Other / Custom Hotel
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {isHotel && hotelProposals.length > 0 && (
+              <div className="rounded-lg border border-border bg-surface-sunken/70 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-text">
+                    <Building2 size={13} className="text-primary" />
+                    Proposed Hotels ({hotelProposals.length})
+                  </span>
+                  {preferredProposal && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={selectedProposalId === preferredProposal.id ? 'secondary' : 'primary'}
+                      className="h-7 px-2.5 text-2xs"
+                      onClick={() => applyProposal(preferredProposal)}
+                    >
+                      <CheckCircle2 size={12} />
+                      {selectedProposalId === preferredProposal.id
+                        ? 'Using Selected Hotel'
+                        : `Use Selected: ${preferredProposal.hotel_name}`}
+                    </Button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {hotelProposals.map((prop) => {
+                    const isPicked = selectedProposalId === prop.id;
+                    const isEmpSelected = prop.status === 'SELECTED' || prop.status === 'CONFIRMED';
+                    return (
+                      <button
+                        key={prop.id}
+                        type="button"
+                        onClick={() => applyProposal(prop)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-2xs transition-colors',
+                          isPicked
+                            ? 'border-primary bg-primary text-primary-fg font-semibold'
+                            : 'border-border bg-surface text-text hover:border-border-strong hover:bg-surface-sunken',
+                        )}
+                      >
+                        {isEmpSelected && (
+                          <span
+                            className={cn(
+                              'rounded px-1 py-0.2 text-[10px] font-bold uppercase',
+                              isPicked ? 'bg-primary-fg/20 text-primary-fg' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                            )}
+                          >
+                            Employee Pick
+                          </span>
+                        )}
+                        <span>{prop.hotel_name}</span>
+                        {prop.nightly_rate != null && (
+                          <span className="opacity-80">· ₹{Number(prop.nightly_rate).toLocaleString('en-IN')}/nt</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={switchToCustomHotel}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-2xs transition-colors',
+                      customHotelMode
+                        ? 'border-primary bg-primary text-primary-fg font-semibold'
+                        : 'border-dashed border-border-strong bg-surface text-text-muted hover:text-text hover:bg-surface-sunken',
+                    )}
+                  >
+                    Other / Custom Hotel
+                  </button>
+                </div>
+                <p className="text-2xs text-text-subtle">
+                  Click any proposed hotel above to auto-fill details, or click <strong>Other / Custom Hotel</strong> to book any hotel directly below.
+                </p>
+              </div>
+            )}
+
             <h3 className="text-xs font-semibold">
               {isHotel ? 'The stay' : 'The journey'}
               <span className="ml-1 font-normal text-text-subtle">
                 {filled === 'ticket'
                   ? '- filled from the files; check it'
-                  : '- what the traveller needs on the day'}
+                  : filled === 'partner'
+                    ? `- pre-filled from ${sharePartnerMatch?.full_name ?? "colleague"}'s hotel; editable`
+                    : filled === 'proposal'
+                      ? '- pre-filled from hotel proposal; editable'
+                      : '- what the traveller needs on the day'}
               </span>
             </h3>
             <BookingFields
               draft={booking}
               hotel={isHotel}
+              savedHotels={savedHotels}
+              onSelectSavedHotel={(h) => {
+                const addr = [h.address, h.landmark].filter(Boolean).join(', ');
+                const notesParts = [
+                  h.room_category ? `Room: ${h.room_category}` : null,
+                  h.amenities && h.amenities.length > 0 ? `Amenities: ${h.amenities.join(', ')}` : null,
+                  h.vendor_notes || null,
+                ].filter(Boolean);
+                const next: BookingDraft = {
+                  ...booking,
+                  hotel_name: h.hotel_name,
+                  hotel_address: addr || booking.hotel_address,
+                  google_maps_url: h.google_maps_url || booking.google_maps_url,
+                  notes: notesParts.join(' · ') || booking.notes,
+                };
+                setBooking(next);
+                mark('hotel_name', 'hotel_address', 'google_maps_url', 'notes');
+                if (h.nightly_rate && !edited.current.has('cost')) {
+                  const nights =
+                    request.check_in && request.check_out
+                      ? Math.max(1, daysBetween(request.check_in, request.check_out))
+                      : 1;
+                  setCost((Number(h.nightly_rate) * nights).toFixed(2));
+                }
+                toast.success(`Auto-filled ${h.hotel_name}`);
+              }}
               onChange={(next) => {
                 mark(
                   ...(Object.keys(next) as (keyof BookingDraft)[]).filter((key) => next[key] !== booking[key]),

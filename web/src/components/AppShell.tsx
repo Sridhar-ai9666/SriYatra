@@ -34,6 +34,7 @@ import { CompanyCredit, CreatorCredit, Logo, LogoLockup } from '@/components/Log
 import NotificationBell from '@/components/NotificationBell';
 import { PageErrorBoundary, ServerStatusBanner } from '@/components/ServerStatus';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { UserAvatar } from '@/components/UserAvatar';
 import { Spinner } from '@/components/ui';
 import {
   fetchInvoices,
@@ -58,6 +59,8 @@ interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
   roles?: Role[];
+  /** Roles that must not see this workspace page (e.g. external vendors). */
+  excludeRoles?: Role[];
   /** Which section it sits under in the sidebar. */
   group: Group;
   /** A live count beside it: unread notices, requests waiting on a decision,
@@ -73,10 +76,11 @@ const ADMINS = ADMIN_ROLES;
 // My profile is not here: the name card at the foot of the sidebar opens it.
 const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, group: 'Workspace', bottom: 1 },
-  { to: '/requests', label: 'My requests', icon: CalendarCheck, group: 'Workspace', bottom: 2 },
-  { to: '/expenses', label: 'Reimbursements', icon: Wallet, group: 'Workspace' },
+  { to: '/requests', label: 'My requests', icon: CalendarCheck, group: 'Workspace', bottom: 2, excludeRoles: ['VENDOR'] },
+  { to: '/expenses', label: 'Reimbursements', icon: Wallet, group: 'Workspace', excludeRoles: ['VENDOR'] },
   { to: '/notifications', label: 'Notifications', icon: Bell, group: 'Workspace', badge: 'unread', bottom: 3 },
   { to: '/approvals', label: 'Approvals & Orders', icon: CheckSquare, roles: [...ADMINS, 'VENDOR'], group: 'Operations', badge: 'queue', bottom: 0 },
+  { to: '/saved-hotels', label: 'Saved hotels', icon: Building2, roles: ['VENDOR'], group: 'Operations' },
   // A manager's half of two-level approval. On the phone bar too: for a
   // manager it is the page with work waiting on them.
   { to: '/team-approvals', label: 'Team approvals', icon: ClipboardCheck, roles: ['MANAGER'], group: 'Operations', badge: 'review', bottom: 0 },
@@ -115,14 +119,6 @@ function writePref(key: string, value: string) {
   } catch {
     // Private mode or blocked storage: the choice lasts until reload.
   }
-}
-
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
 }
 
 function badgeText(count: number) {
@@ -263,7 +259,11 @@ export default function AppShell() {
     },
   });
 
-  const visible = NAV.filter((item) => !item.roles || (user && item.roles.includes(user.role)));
+  const visible = NAV.filter(
+    (item) =>
+      (!item.roles || (user && item.roles.includes(user.role))) &&
+      (!item.excludeRoles || !user || !item.excludeRoles.includes(user.role)),
+  );
   const isCurrent = (item: NavItem) =>
     item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to);
   const currentLabel =
@@ -431,9 +431,13 @@ export default function AppShell() {
                 )
               }
             >
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand-strong ring-1 ring-sidebar-fg/10">
-                {user ? initials(user.full_name) : '?'}
-              </span>
+              <UserAvatar
+                userId={user?.id}
+                fullName={user?.full_name}
+                hasAvatar={user?.has_avatar}
+                avatarVersion={user?.avatar_updated_at}
+                size="md"
+              />
               <span className={cn('min-w-0 flex-1', rail && 'lg:hidden')}>
                 <span className="block truncate text-sm font-medium text-sidebar-fg">{user?.full_name}</span>
                 <span className="block truncate text-xs text-sidebar-fg/60">

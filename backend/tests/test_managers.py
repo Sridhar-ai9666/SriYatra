@@ -216,6 +216,26 @@ class TestTeamChanges:
         )).scalars().first()
         assert "Welcome aboard" in note.body
 
+    def test_approved_add_emails_employee_with_manager_cc(self, client, db, org, outbox):
+        r = self.ask_add(client, org, email="newhire@designboxed.com")
+        assert r.status_code == 201
+        change_id = r.json()["id"]
+        outbox.clear()
+
+        res = client.post(
+            f"/team/changes/{change_id}/approve",
+            headers=auth(org["admin"]),
+            json={"comment": "Welcome aboard", "send_email": True},
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["invite"]["email_sent"] is True
+        invite_mails = [m for m in outbox.messages if m["to"] == "newhire@designboxed.com"]
+        assert len(invite_mails) == 1
+        assert org["lead"].email in invite_mails[0]["cc"]
+        assert "/set-password?token=" in invite_mails[0]["body"]
+        # Manager only receives CC on the employee invite (no duplicate separate approval email)
+        assert not [m for m in outbox.messages if m["to"] == org["lead"].email]
+
     def test_the_same_person_cannot_be_asked_for_twice(self, client, org):
         assert self.ask_add(client, org).status_code == 201
         assert self.ask_add(client, org).status_code == 409

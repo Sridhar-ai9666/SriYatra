@@ -65,13 +65,20 @@ export function StatTile({
   return (
     <div
       className={cn(
-        'rounded-xl border border-border bg-surface shadow-sm',
+        'rounded-xl border border-border bg-surface shadow-sm transition-[box-shadow,border-color] duration-150 hover:shadow-md hover:border-border-strong/70',
         compact ? 'px-4 py-3' : 'px-4 py-4 sm:px-5',
       )}
     >
-      <div className="flex items-center gap-2 text-xs font-medium text-text-muted">
+      <div className="flex items-center gap-2.5 text-xs font-medium text-text-muted">
         {icon && (
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-surface-sunken text-text-subtle">
+          <span
+            className={cn(
+              'grid h-7 w-7 shrink-0 place-items-center rounded-lg',
+              tone === 'warning'
+                ? 'bg-warning-soft text-warning'
+                : 'bg-brand-soft/80 text-brand-strong dark:bg-brand-soft/60',
+            )}
+          >
             {icon}
           </span>
         )}
@@ -241,6 +248,7 @@ export function Columns({
     0,
   );
   const ticks = [max, max / 2, 0];
+  const hoveredCol = hovered !== null && hovered < data.length ? hovered : null;
 
   return (
     <div>
@@ -276,7 +284,7 @@ export function Columns({
                   role="img"
                   aria-label={`${row.label}: ${format(row.value)}`}
                 >
-                  {hovered === index && (
+                  {hoveredCol === index && (
                     <div className="pointer-events-none absolute bottom-full z-10 mb-1 whitespace-nowrap rounded-md border border-border bg-overlay px-2 py-1 text-2xs shadow-md">
                       <span className="font-medium">{row.label}</span>
                       <span className="ml-1.5 tabular-nums text-text-muted">
@@ -297,7 +305,7 @@ export function Columns({
                       // Capped rather than filling the slot, so the band keeps
                       // some air. Rounded cap, square baseline.
                       'w-full max-w-6 rounded-t-[4px] bg-chart-1 transition-[height,opacity] duration-500',
-                      hovered !== null && hovered !== index && 'opacity-60',
+                      hoveredCol !== null && hoveredCol !== index && 'opacity-60',
                     )}
                     style={{ height: `${Math.max(height, row.value > 0 ? 2 : 0)}%` }}
                   />
@@ -343,6 +351,163 @@ export function Columns({
           </tbody>
         </table>
       </details>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------
+   DonutBreakdown — proportional mix with clean legend and center total
+   ------------------------------------------------------------------------- */
+
+const DONUT_COLORS = [
+  'rgb(var(--brand))',
+  'rgb(var(--info))',
+  'rgb(var(--success))',
+  'rgb(var(--warning))',
+  'rgb(var(--text-subtle))',
+];
+
+export interface DonutSegment {
+  label: string;
+  value: number;
+  detail?: string;
+  id?: string;
+}
+
+export function DonutBreakdown({
+  segments,
+  centerLabel,
+  centerValue,
+  format = (v) => String(v),
+  onSelect,
+  selected,
+  empty = 'Nothing to show yet.',
+}: {
+  segments: DonutSegment[];
+  centerLabel: string;
+  centerValue: string;
+  format?: (value: number) => string;
+  onSelect?: (segment: DonutSegment) => void;
+  selected?: string;
+  empty?: string;
+}) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const nonZero = segments.filter((s) => s.value > 0);
+  const total = nonZero.reduce((sum, s) => sum + s.value, 0);
+
+  useEffect(() => {
+    setHovered(null);
+  }, [nonZero.length, total]);
+
+  if (nonZero.length === 0 || total <= 0) {
+    return <p className="px-5 py-8 text-center text-xs text-text-subtle">{empty}</p>;
+  }
+
+  const hoveredSeg = hovered !== null && hovered < nonZero.length ? nonZero[hovered] : undefined;
+  const hoveredIdx = hoveredSeg ? hovered : null;
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+
+  return (
+    <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
+      <div className="relative h-36 w-36 shrink-0">
+        <svg viewBox="0 0 136 136" className="h-full w-full -rotate-90">
+          <circle
+            cx="68"
+            cy="68"
+            r={radius}
+            fill="none"
+            stroke="rgb(var(--surface-sunken))"
+            strokeWidth="16"
+          />
+          {nonZero.map((seg, i) => {
+            const frac = seg.value / total;
+            const dash = Math.max(frac * circumference - 2, 1.5);
+            const curOffset = offset;
+            offset += frac * circumference;
+            const isDim =
+              (hoveredIdx !== null && hoveredIdx !== i) ||
+              (selected !== undefined && seg.id !== undefined && seg.id !== selected);
+            return (
+              <circle
+                key={seg.label}
+                cx="68"
+                cy="68"
+                r={radius}
+                fill="none"
+                stroke={DONUT_COLORS[i % DONUT_COLORS.length]}
+                strokeWidth={hoveredIdx === i || (selected && seg.id === selected) ? 18 : 15}
+                strokeDasharray={`${dash} ${circumference}`}
+                strokeDashoffset={-curOffset}
+                className={cn(
+                  'transition-all duration-300',
+                  onSelect && seg.id && 'cursor-pointer',
+                  isDim && 'opacity-35',
+                )}
+                onMouseEnter={() => setHovered(i)}
+                onMouseLeave={() => setHovered(null)}
+                onClick={() => {
+                  setHovered(null);
+                  if (seg.id) onSelect?.(seg);
+                }}
+              />
+            );
+          })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-text-subtle">
+            {hoveredSeg ? hoveredSeg.label : centerLabel}
+          </span>
+          <span className="mt-0.5 text-sm font-bold tabular-nums text-text">
+            {hoveredSeg ? format(hoveredSeg.value) : centerValue}
+          </span>
+        </div>
+      </div>
+
+      <ul className="min-w-0 flex-1 space-y-2 w-full">
+        {nonZero.map((seg, i) => {
+          const pct = Math.round((seg.value / total) * 100);
+          const clickable = Boolean(onSelect && seg.id);
+          const active = selected !== undefined && seg.id === selected;
+          return (
+            <li key={seg.label}>
+              <button
+                type="button"
+                disabled={!clickable}
+                onMouseEnter={() => setHovered(i)}
+                onMouseLeave={() => setHovered(null)}
+                onClick={() => {
+                  setHovered(null);
+                  if (seg.id) onSelect?.(seg);
+                }}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors',
+                  clickable ? 'cursor-pointer hover:bg-surface-sunken' : 'cursor-default',
+                  active && 'bg-surface-sunken ring-1 ring-border-strong font-semibold',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length] }}
+                  />
+                  <span className="truncate font-medium text-text">{seg.label}</span>
+                  {seg.detail && (
+                    <span className="hidden truncate text-2xs text-text-subtle sm:inline">
+                      ({seg.detail})
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 tabular-nums text-text-muted">
+                  <span className="font-semibold text-text">{format(seg.value)}</span>
+                  <span className="ml-1.5 text-2xs text-text-subtle">{pct}%</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

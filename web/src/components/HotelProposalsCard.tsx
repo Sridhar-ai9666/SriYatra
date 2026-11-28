@@ -9,6 +9,7 @@ import {
   Plus,
   Trash2,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -20,8 +21,10 @@ import {
   selectHotelProposal,
   submitHotelProposals,
 } from '@/lib/api';
+import { safeExternalUrl } from '@/lib/geo';
 import { useAuth } from '@/store/auth';
 import type {
+  CoStayMatch,
   HotelProposal,
   HotelProposalCreateItem,
   RequestStatus,
@@ -34,6 +37,8 @@ interface HotelProposalsCardProps {
   requestId: number;
   requestStatus: RequestStatus;
   requesterId: number;
+  costayMatches?: CoStayMatch[];
+  hotelCity?: string | null;
   onUpdated?: () => void;
 }
 
@@ -41,6 +46,8 @@ export function HotelProposalsCard({
   requestId,
   requestStatus,
   requesterId,
+  costayMatches = [],
+  hotelCity,
   onUpdated,
 }: HotelProposalsCardProps) {
   const qc = useQueryClient();
@@ -69,7 +76,7 @@ export function HotelProposalsCard({
 
   const isAdmin = me?.role === 'ADMIN' || me?.role === 'SUPER_ADMIN' || me?.role === 'SYSTEM_ADMIN';
   const canSeeRates = isAdmin || me?.role === 'VENDOR' || me?.role === 'FINANCE' || me?.role === 'MANAGER';
-  const isVendor = me?.role === 'VENDOR';
+  const isVendor = me?.role === 'VENDOR' || Boolean(me?.is_vendor);
   const isRequester = me?.id === requesterId;
 
   const canSelect =
@@ -126,7 +133,7 @@ export function HotelProposalsCard({
             className="gap-1.5 text-xs"
           >
             <Plus size={13} />
-            Submit Proposals
+            {proposals.length > 0 ? 'Add More Hotels' : 'Submit Proposals'}
           </Button>
         )}
       </div>
@@ -136,9 +143,33 @@ export function HotelProposalsCard({
           No hotel proposals have been submitted yet. Awaiting vendor sourcing.
         </div>
       ) : (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <>
+          {costayMatches.length > 0 && (
+            <div className="mt-3 rounded-lg border border-info/40 bg-info-soft px-3 py-2 text-xs">
+              <p className="flex items-center gap-1.5 font-semibold text-info">
+                <Users size={13} />
+                Same-gender colleague{costayMatches.length === 1 ? '' : 's'} staying in {hotelCity || 'this city'} on your dates:
+              </p>
+              <p className="mt-0.5 text-2xs text-text-muted">
+                {costayMatches
+                  .map((m) => {
+                    const h = m.hotel_name
+                      ? `${m.hotel_name}${m.hotel_source === 'BOOKED' ? ' (Booked)' : ''}`
+                      : m.proposed_hotels?.length
+                        ? `Proposed: ${m.proposed_hotels.join(', ')}`
+                        : 'Hotel pending';
+                    return `${m.full_name} [${h}] · ${m.overlapping_nights} nt${m.overlapping_nights === 1 ? '' : 's'} overlap`;
+                  })
+                  .join(' | ')}
+              </p>
+            </div>
+          )}
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {proposals.map((prop) => {
             const isSelected = prop.status === 'SELECTED';
+            const colleaguesAtThisHotel = costayMatches.filter(
+              (m) => m.hotel_name && m.hotel_name.trim().toLowerCase() === prop.hotel_name.trim().toLowerCase(),
+            );
             return (
               <div
                 key={prop.id}
@@ -164,6 +195,13 @@ export function HotelProposalsCard({
                     {prop.room_category} Room
                   </p>
 
+                  {colleaguesAtThisHotel.length > 0 && (
+                    <p className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+                      <Users size={10} />
+                      Colleagues here: {colleaguesAtThisHotel.map((c) => c.full_name).join(', ')}
+                    </p>
+                  )}
+
                   <div className="mt-2 flex items-start gap-1.5 text-2xs text-text-muted">
                     <MapPin size={12} className="mt-0.5 shrink-0 text-text-subtle" />
                     <span>
@@ -174,9 +212,9 @@ export function HotelProposalsCard({
                     </span>
                   </div>
 
-                  {prop.google_maps_url && (
+                  {prop.google_maps_url && safeExternalUrl(prop.google_maps_url) && (
                     <a
-                      href={prop.google_maps_url}
+                      href={safeExternalUrl(prop.google_maps_url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-1.5 inline-flex items-center gap-1 text-2xs font-medium text-primary hover:underline"
@@ -256,13 +294,15 @@ export function HotelProposalsCard({
               </div>
             );
           })}
-        </div>
+          </div>
+        </>
       )}
 
       {/* Vendor / Admin Multi-Proposal Form Modal */}
       {modalOpen && (
         <HotelProposalsModal
           requestId={requestId}
+          existingCount={proposals.length}
           isOpen={modalOpen}
           onClose={() => setModalOpen(false)}
           onSuccess={() => {
@@ -279,49 +319,47 @@ export function HotelProposalsCard({
 
 function HotelProposalsModal({
   requestId,
+  existingCount = 0,
   isOpen,
   onClose,
   onSuccess,
 }: {
   requestId: number;
+  existingCount?: number;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const queryClient = useQueryClient();
+  const [focusedHotelIdx, setFocusedHotelIdx] = useState<number | null>(null);
   const { data: savedHotels = [] } = useQuery({
     queryKey: ['saved-hotels'],
     queryFn: () => fetchSavedHotels(),
   });
 
-  const [items, setItems] = useState<HotelProposalCreateItem[]>([
-    {
-      hotel_name: '',
-      address: '',
-      landmark: '',
-      google_maps_url: '',
-      room_category: 'Standard',
-      nightly_rate: 0,
-      amenities: [],
-      vendor_notes: '',
-      save_to_directory: false,
-    },
-    {
-      hotel_name: '',
-      address: '',
-      landmark: '',
-      google_maps_url: '',
-      room_category: 'Deluxe',
-      nightly_rate: 0,
-      amenities: [],
-      vendor_notes: '',
-      save_to_directory: false,
-    },
-  ]);
+  const makeBlankItem = (roomCategory = 'Standard'): HotelProposalCreateItem => ({
+    hotel_name: '',
+    address: '',
+    landmark: '',
+    google_maps_url: '',
+    room_category: roomCategory,
+    nightly_rate: 0,
+    amenities: [],
+    vendor_notes: '',
+    save_to_directory: false,
+  });
+
+  const [items, setItems] = useState<HotelProposalCreateItem[]>(() =>
+    existingCount > 0
+      ? [makeBlankItem('Standard')]
+      : [makeBlankItem('Standard'), makeBlankItem('Deluxe')],
+  );
 
   const submitMutation = useMutation({
     mutationFn: () => submitHotelProposals(requestId, items),
     onSuccess: (res) => {
       toast.success(`Successfully submitted ${res.length} hotel proposals!`);
+      queryClient.invalidateQueries({ queryKey: ['saved-hotels'] });
       onSuccess();
     },
     onError: (err: any) => {
@@ -438,12 +476,64 @@ function HotelProposalsModal({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Hotel Name" required htmlFor={`hotel-${idx}`}>
-                <Input
-                  id={`hotel-${idx}`}
-                  value={item.hotel_name}
-                  onChange={(e) => updateItem(idx, { hotel_name: e.target.value })}
-                  placeholder="e.g. Lemon Tree Premier"
-                />
+                <div className="relative">
+                  <Input
+                    id={`hotel-${idx}`}
+                    autoComplete="off"
+                    value={item.hotel_name}
+                    onFocus={() => setFocusedHotelIdx(idx)}
+                    onBlur={() => setTimeout(() => setFocusedHotelIdx((cur) => (cur === idx ? null : cur)), 150)}
+                    onChange={(e) => {
+                      setFocusedHotelIdx(idx);
+                      updateItem(idx, { hotel_name: e.target.value });
+                    }}
+                    placeholder="e.g. Lemon Tree Premier (type to match saved hotels)"
+                  />
+                  {focusedHotelIdx === idx && savedHotels.length > 0 && (() => {
+                    const q = item.hotel_name.trim().toLowerCase();
+                    const matches = savedHotels
+                      .filter((h) => !q || h.hotel_name.toLowerCase().includes(q) || h.city.toLowerCase().includes(q))
+                      .slice(0, 6);
+                    if (matches.length === 0) return null;
+                    return (
+                      <ul className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-lg border border-border bg-surface shadow-lg">
+                        {matches.map((h) => (
+                          <li key={h.id}>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setFocusedHotelIdx(null);
+                                updateItem(idx, {
+                                  hotel_name: h.hotel_name,
+                                  address: h.address,
+                                  landmark: h.landmark || '',
+                                  google_maps_url: h.google_maps_url || '',
+                                  room_category: h.room_category || 'Standard',
+                                  nightly_rate: Number(h.nightly_rate) || 0,
+                                  vendor_notes: h.vendor_notes || '',
+                                  amenities: h.amenities && h.amenities.length > 0 ? h.amenities : [],
+                                });
+                                toast.success(`Auto-filled ${h.hotel_name}`);
+                              }}
+                              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-surface-sunken"
+                            >
+                              <span className="min-w-0">
+                                <span className="block truncate font-medium text-text">{h.hotel_name}</span>
+                                <span className="block truncate text-2xs text-text-muted">
+                                  {h.city}{h.address ? ` · ${h.address}` : ''}
+                                </span>
+                              </span>
+                              <span className="shrink-0 text-2xs font-semibold text-primary">
+                                ₹{Number(h.nightly_rate).toLocaleString('en-IN')}/nt
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  })()}
+                </div>
               </Field>
 
               <Field label="Nightly Quoted Rate (₹)" required htmlFor={`rate-${idx}`}>

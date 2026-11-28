@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BedDouble, CalendarPlus, Car, ClipboardCheck, Plane, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
@@ -98,13 +98,15 @@ export default function TeamApprovalsPage() {
   const waiting = useQuery({
     queryKey: ['team-reviews', 'waiting'],
     queryFn: () => fetchTeamReviews('waiting'),
+    placeholderData: keepPreviousData,
     refetchInterval: 10000,
     refetchOnWindowFocus: true,
   });
   const reviewed = useQuery({
     queryKey: ['team-reviews', 'reviewed'],
     queryFn: () => fetchTeamReviews('reviewed'),
-    refetchInterval: 10000,
+    placeholderData: keepPreviousData,
+    refetchInterval: 30000,
     refetchOnWindowFocus: true,
   });
   const current = tab === 'waiting' ? waiting : reviewed;

@@ -77,6 +77,8 @@ export interface UserProfile {
   last_login_at: string | null;
   /** When they last changed or reset their password. */
   password_changed_at?: string | null;
+  has_avatar?: boolean;
+  avatar_updated_at?: string | null;
 }
 
 export interface LoginResponse {
@@ -123,6 +125,8 @@ export interface UserRow {
   /** False while an invite is still outstanding. */
   has_password: boolean;
   is_locked: boolean;
+  has_avatar?: boolean;
+  avatar_updated_at?: string | null;
 }
 
 export interface Paginated<T> {
@@ -593,6 +597,12 @@ export interface CoStayMatch {
   request_id: number;
   hotel_city: string;
   hotel_name?: string | null;
+  hotel_address?: string | null;
+  google_maps_url?: string | null;
+  hotel_notes?: string | null;
+  booking_reference?: string | null;
+  hotel_source?: 'BOOKED' | 'SELECTED' | 'PROPOSED' | string | null;
+  proposed_hotels?: string[];
   same_hotel?: boolean;
   check_in: string;
   check_out: string | null;
@@ -840,6 +850,7 @@ export interface BookingDetails {
   seat?: string | null;
   hotel_name?: string | null;
   hotel_address?: string | null;
+  google_maps_url?: string | null;
   notes?: string | null;
 }
 
@@ -1216,6 +1227,36 @@ export interface AnalyticsBundle {
   /** Distinct people across `deployment`; its rows overlap. */
   deployed_people: number;
   uncosted: UncostedRow[];
+  by_vendor?: VendorSpend[];
+  expenses?: ExpenseSummary;
+  operations?: OperationalMetrics;
+}
+
+export interface VendorSpend {
+  vendor_id: number;
+  vendor_name: string;
+  spent: string;
+  trips: number;
+  travellers: number;
+}
+
+export interface ExpenseSummary {
+  total_claims: number;
+  pending_count: number;
+  settled_count: number;
+  claimed_amount: string;
+  approved_amount: string;
+  deducted_savings: string;
+  settled_amount: string;
+}
+
+export interface OperationalMetrics {
+  avg_manager_hours: number | null;
+  avg_booking_hours: number | null;
+  avg_lead_days: number | null;
+  hotel_nights: number;
+  avg_hotel_nightly_rate: string;
+  total_cab_km: number;
 }
 
 export interface CostPreviewRow {
@@ -1420,6 +1461,9 @@ export interface Insights {
     pending: number;
     spent: string;
   }[];
+  by_vendor?: VendorSpend[];
+  expenses?: ExpenseSummary;
+  operations?: OperationalMetrics;
 }
 
 export interface FilterOptions {
